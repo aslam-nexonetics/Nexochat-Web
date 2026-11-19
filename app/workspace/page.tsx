@@ -31,6 +31,7 @@ import { useWorkspaceStore } from "@/lib/store/workspace-store";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { toast } from "sonner";
 import { getFirstPropertyRoute } from "@/lib/utils/collection-nav";
+import { CreateCollectionModal } from "@/components/workspace/create-collection-modal";
 
 function getCollectionIcon(name: string) {
   const lower = name.toLowerCase();
@@ -86,6 +87,7 @@ export default function NexoHomePage() {
   } = useWorkspaceStore();
 
   const [isJoinModalOpen, setIsJoinModalOpen] = React.useState(false);
+  const [isCreateModalOpen, setIsCreateModalOpen] = React.useState(false);
   const [joiningId, setJoiningId] = React.useState<number | null>(null);
   const [discoverSearch, setDiscoverSearch] = React.useState("");
 
@@ -180,14 +182,33 @@ export default function NexoHomePage() {
 
       {/* 2. Main Workspaces Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        {/* Header Title */}
-        <div className="mb-8">
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
-            My Collections
-          </h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Select a workspace to access its chat, tools, and features.
-          </p>
+        {/* Header Title with + Create Collection CTA */}
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+              My Collections
+            </h1>
+            <p className="mt-1 text-sm text-slate-500">
+              Organize your interests, jobs and more in one place.
+            </p>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <Button
+              variant="outline"
+              onClick={() => setIsJoinModalOpen(true)}
+              className="rounded-xl border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold text-xs h-10 px-4 gap-1.5 cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
+              <span>Discover</span>
+            </Button>
+            <Button
+              onClick={() => setIsCreateModalOpen(true)}
+              className="rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs h-10 px-5 gap-2 shadow-xs cursor-pointer"
+            >
+              <Plus className="h-4 w-4 stroke-[2.5]" />
+              <span>Create Collection</span>
+            </Button>
+          </div>
         </div>
 
         {/* Collections Grid */}
@@ -264,19 +285,19 @@ export default function NexoHomePage() {
               );
             })}
 
-            {/* "Add Collection" CTA Card (Matching Flutter main_home.dart) */}
+            {/* "Create Collection" CTA Card */}
             <div
-              onClick={() => setIsJoinModalOpen(true)}
+              onClick={() => setIsCreateModalOpen(true)}
               className="bg-white/80 hover:bg-white border-2 border-dashed border-slate-300 hover:border-indigo-400 rounded-2xl p-5 transition-all cursor-pointer flex flex-col items-center justify-center text-center min-h-[220px] group shadow-2xs hover:shadow-xs"
             >
               <div className="h-12 w-12 rounded-xl bg-slate-100 group-hover:bg-indigo-50 text-slate-500 group-hover:text-indigo-600 flex items-center justify-center transition-colors mb-3">
-                <Plus className="h-6 w-6" />
+                <Plus className="h-6 w-6 stroke-[2.5]" />
               </div>
               <h3 className="font-bold text-sm text-slate-800 group-hover:text-indigo-600 transition-colors">
-                Join New Collection
+                Create Collection
               </h3>
               <p className="text-xs text-slate-400 mt-1 max-w-[200px]">
-                Browse and discover public workspaces to join
+                Create your own custom workspace with tailored modules
               </p>
             </div>
           </div>
@@ -379,6 +400,12 @@ export default function NexoHomePage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* 4. Create Custom Collection Modal */}
+      <CreateCollectionModal
+        open={isCreateModalOpen}
+        onOpenChange={setIsCreateModalOpen}
+      />
     </div>
   );
 }
