@@ -17,6 +17,7 @@ import {
   User as UserIcon,
   Loader2,
   Sparkles,
+  Link2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +33,7 @@ import { useAuthStore } from "@/lib/store/auth-store";
 import { toast } from "sonner";
 import { getFirstPropertyRoute } from "@/lib/utils/collection-nav";
 import { CreateCollectionModal } from "@/components/workspace/create-collection-modal";
+import { JoinCollectionModal } from "@/components/workspace/join-collection-modal";
 
 function getCollectionIcon(name: string) {
   const lower = name.toLowerCase();
@@ -88,6 +90,7 @@ export default function NexoHomePage() {
 
   const [isJoinModalOpen, setIsJoinModalOpen] = React.useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = React.useState(false);
+  const [isInviteModalOpen, setIsInviteModalOpen] = React.useState(false);
   const [joiningId, setJoiningId] = React.useState<number | null>(null);
   const [discoverSearch, setDiscoverSearch] = React.useState("");
 
@@ -195,6 +198,14 @@ export default function NexoHomePage() {
           <div className="flex items-center gap-2.5">
             <Button
               variant="outline"
+              onClick={() => setIsInviteModalOpen(true)}
+              className="rounded-xl border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold text-xs h-10 px-4 gap-1.5 cursor-pointer"
+            >
+              <Link2 className="h-3.5 w-3.5 text-indigo-600" />
+              <span>Join with Code</span>
+            </Button>
+            <Button
+              variant="outline"
               onClick={() => setIsJoinModalOpen(true)}
               className="rounded-xl border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold text-xs h-10 px-4 gap-1.5 cursor-pointer"
             >
@@ -239,19 +250,41 @@ export default function NexoHomePage() {
                   <div>
                     {/* Top Row: Icon + Badge */}
                     <div className="flex items-center justify-between mb-4">
-                      <div
-                        className={`h-12 w-12 rounded-xl flex items-center justify-center border ${colorClass}`}
-                      >
-                        <Icon className="h-6 w-6" />
+                      {col.avatarUrl ? (
+                        <div className="h-12 w-12 rounded-xl overflow-hidden border border-slate-200 shadow-xs">
+                          <img
+                            src={col.avatarUrl}
+                            alt={col.displayName || col.collectionName}
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                      ) : (
+                        <div
+                          className={`h-12 w-12 rounded-xl flex items-center justify-center border ${colorClass}`}
+                          style={
+                            col.themeColor
+                              ? { borderColor: `${col.themeColor}33`, color: col.themeColor }
+                              : undefined
+                          }
+                        >
+                          <Icon className="h-6 w-6" />
+                        </div>
+                      )}
+                      <div className="flex items-center gap-1.5">
+                        {col.role === "owner" && (
+                          <Badge className="text-[10px] bg-indigo-100 text-indigo-700 border-indigo-200 font-bold">
+                            Owner
+                          </Badge>
+                        )}
+                        <Badge variant="outline" className="text-[11px] font-semibold text-slate-600">
+                          Joined
+                        </Badge>
                       </div>
-                      <Badge variant="outline" className="text-[11px] font-semibold text-slate-600">
-                        Joined
-                      </Badge>
                     </div>
 
                     {/* Collection Title */}
                     <h3 className="font-bold text-base text-slate-900 group-hover:text-indigo-600 transition-colors">
-                      {col.collectionName}
+                      {col.displayName || col.collectionName}
                     </h3>
                     <p className="text-xs text-slate-500 mt-1 line-clamp-2 min-h-[32px]">
                       {col.description ||
@@ -405,6 +438,12 @@ export default function NexoHomePage() {
       <CreateCollectionModal
         open={isCreateModalOpen}
         onOpenChange={setIsCreateModalOpen}
+      />
+
+      {/* 5. Join Collection by Invite Modal */}
+      <JoinCollectionModal
+        open={isInviteModalOpen}
+        onOpenChange={setIsInviteModalOpen}
       />
     </div>
   );

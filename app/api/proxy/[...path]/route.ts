@@ -25,7 +25,8 @@ async function proxyRequest(
     subpath.endsWith("profile/me") ||
     subpath === "auth/me" ||
     subpath === "jobs" ||
-    subpath === "jobs/companies";
+    subpath === "jobs/companies" ||
+    subpath === "collections";
 
   if (hasTrailingSlash && !subpath.endsWith("/")) {
     subpath = `${subpath}/`;
@@ -100,9 +101,13 @@ async function proxyRequest(
 
   let body: BodyInit | undefined = undefined;
   if (["POST", "PUT", "PATCH"].includes(request.method)) {
-    const rawBody = await request.text();
-    if (rawBody) {
-      body = rawBody;
+    if (contentType?.includes("multipart/form-data")) {
+      body = await request.arrayBuffer();
+    } else {
+      const rawBody = await request.text();
+      if (rawBody) {
+        body = rawBody;
+      }
     }
   }
 

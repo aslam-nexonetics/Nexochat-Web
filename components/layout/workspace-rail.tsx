@@ -89,11 +89,19 @@ export function WorkspaceRail() {
                     {isActive && (
                       <span className="absolute -left-2 top-2 bottom-2 w-1 bg-indigo-600 rounded-r-full" />
                     )}
-                    <Icon className="h-5 w-5" />
+                    {col.avatarUrl ? (
+                      <img
+                        src={col.avatarUrl}
+                        alt={col.displayName || col.collectionName}
+                        className="h-full w-full object-cover rounded-xl"
+                      />
+                    ) : (
+                      <Icon className="h-5 w-5" />
+                    )}
                   </Link>
                 </TooltipTrigger>
                 <TooltipContent side="right">
-                  <div className="font-semibold">{col.collectionName}</div>
+                  <div className="font-semibold">{col.displayName || col.collectionName}</div>
                   <div className="text-[10px] text-slate-400 capitalize">
                     {col.properties.slice(0, 3).join(", ")}
                   </div>

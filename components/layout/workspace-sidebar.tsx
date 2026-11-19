@@ -3,17 +3,20 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronLeft, ChevronRight, Hash, BellOff, ExternalLink } from "lucide-react";
+import { ChevronLeft, ChevronRight, Hash, BellOff, ExternalLink, UserPlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useWorkspaceStore } from "@/lib/store/workspace-store";
 import { getNavigationForCollection } from "@/lib/navigation/workspace-nav";
 import { Badge } from "@/components/ui/badge";
+import { CollectionInviteDialog } from "@/components/workspace/collection-invite-dialog";
 
 export function WorkspaceSidebar() {
   const pathname = usePathname();
   const { activeCollection, sidebarCollapsed, toggleSidebar } = useWorkspaceStore();
+  const [isInviteOpen, setIsInviteOpen] = React.useState(false);
 
   const collectionName = activeCollection?.collectionName || "Techform";
+  const displayName = activeCollection?.displayName || collectionName;
   const properties = activeCollection?.properties || [
     "techform_dashboard",
     "Chat",
@@ -39,26 +42,38 @@ export function WorkspaceSidebar() {
   }
 
   return (
-    <aside className="w-60 shrink-0 h-screen border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hidden md:flex flex-col justify-between select-none">
-      {/* Workspace Header */}
-      <div>
-        <div className="h-14 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2 overflow-hidden">
-            <h2 className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
-              {collectionName}
-            </h2>
-            {activeCollection?.isMuted && (
-              <BellOff className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-            )}
+    <>
+      <aside className="w-60 shrink-0 h-screen border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hidden md:flex flex-col justify-between select-none">
+        {/* Workspace Header */}
+        <div>
+          <div className="h-14 px-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <div className="flex items-center gap-2 overflow-hidden">
+              <h2 className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">
+                {displayName}
+              </h2>
+              {activeCollection?.isMuted && (
+                <BellOff className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+              )}
+            </div>
+            <div className="flex items-center gap-1">
+              {activeCollection && (
+                <button
+                  onClick={() => setIsInviteOpen(true)}
+                  className="p-1.5 rounded-md text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                  title="Invite members"
+                >
+                  <UserPlus className="h-4 w-4" />
+                </button>
+              )}
+              <button
+                onClick={toggleSidebar}
+                className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                title="Collapse sidebar"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            </div>
           </div>
-          <button
-            onClick={toggleSidebar}
-            className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-            title="Collapse sidebar"
-          >
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-        </div>
 
         {/* Dynamic Navigation Items */}
         <div className="p-3 space-y-1">
@@ -119,5 +134,16 @@ export function WorkspaceSidebar() {
         </div>
       </div>
     </aside>
+
+      {activeCollection && (
+        <CollectionInviteDialog
+          open={isInviteOpen}
+          onOpenChange={setIsInviteOpen}
+          collectionId={activeCollection.id}
+          collectionName={activeCollection.collectionName}
+          displayName={activeCollection.displayName}
+        />
+      )}
+    </>
   );
 }

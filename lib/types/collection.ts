@@ -7,6 +7,14 @@ export interface Collection {
   properties: string[];
   collectionTables?: string[];
   isMuted?: boolean;
+  displayName?: string;
+  avatarUrl?: string;
+  bannerUrl?: string;
+  themeColor?: string;
+  visibility?: string;
+  role?: string;
+  createdBy?: number;
+  settings?: Record<string, any>;
   createdAt?: string;
   updatedAt?: string;
 }

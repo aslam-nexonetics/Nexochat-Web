@@ -25,6 +25,10 @@ import {
   Radio,
   Wrench,
   Headphones,
+  Upload,
+  Image as ImageIcon,
+  Copy,
+  AlertCircle,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -33,6 +37,7 @@ import { useWorkspaceStore } from "@/lib/store/workspace-store";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { toast } from "sonner";
 import { getFirstPropertyRoute } from "@/lib/utils/collection-nav";
+import { collectionsApi } from "@/lib/api/collections";
 
 export interface CategoryOption {
   id: string;
@@ -110,7 +115,7 @@ const THEME_COLORS = [
   { label: "Amber", value: "#D97706", bgClass: "bg-amber-600" },
 ];
 
-const AVAILABLE_MODULES = [
+const DEFAULT_MODULES = [
   { key: "Chat", label: "Team & DM Chat", icon: MessageSquare, desc: "Direct messages, voice and video calling" },
   { key: "Profile", label: "Member Profiles", icon: User, desc: "User bios, roles, and contacts", required: true },
   { key: "Nexo_Feeds", label: "Community Feeds", icon: Radio, desc: "Announcements, posts, and reactions" },
@@ -130,7 +135,7 @@ export function CreateCollectionModal({ open, onOpenChange }: CreateCollectionMo
   const { user } = useAuthStore();
   const { createCollection, selectCollectionByName } = useWorkspaceStore();
 
-  const [step, setStep] = React.useState<1 | 2>(1);
+  const [step, setStep] = React.useState<1 | 2 | 3>(1);
   const [selectedCategory, setSelectedCategory] = React.useState<string>("job_post");
 
   // Step 2 Form States
@@ -141,7 +146,29 @@ export function CreateCollectionModal({ open, onOpenChange }: CreateCollectionMo
   const [selectedModules, setSelectedModules] = React.useState<string[]>(["Job", "Profile", "Chat"]);
   const [themeColor, setThemeColor] = React.useState("#4F46E5");
   const [visibility, setVisibility] = React.useState<"public" | "private" | "request_to_join">("public");
+
+  // Slug availability state
+  const [isCheckingSlug, setIsCheckingSlug] = React.useState(false);
+  const [slugStatus, setSlugStatus] = React.useState<{
+    available: boolean | null;
+    reason?: string;
+  }>({ available: null });
+
+  // Avatar and Banner files & previews
+  const [avatarFile, setAvatarFile] = React.useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = React.useState<string | null>(null);
+  const [bannerFile, setBannerFile] = React.useState<File | null>(null);
+  const [bannerPreview, setBannerPreview] = React.useState<string | null>(null);
+
+  // Step 3 (Success & Invite)
+  const [createdInviteUrl, setCreatedInviteUrl] = React.useState<string | null>(null);
+  const [createdCollectionSlug, setCreatedCollectionSlug] = React.useState<string | null>(null);
+  const [createdCollectionProps, setCreatedCollectionProps] = React.useState<string[]>([]);
+  const [copiedInvite, setCopiedInvite] = React.useState(false);
+
   const [isSubmitting, setIsSubmitting] = React.useState(false);
+  const avatarInputRef = React.useRef<HTMLInputElement>(null);
+  const bannerInputRef = React.useRef<HTMLInputElement>(null);
 
   // Reset when dialog opens
   React.useEffect(() => {
@@ -156,8 +183,43 @@ export function CreateCollectionModal({ open, onOpenChange }: CreateCollectionMo
       setThemeColor("#4F46E5");
       setVisibility("public");
       setIsSubmitting(false);
+      setSlugStatus({ available: null });
+      setAvatarFile(null);
+      setAvatarPreview(null);
+      setBannerFile(null);
+      setBannerPreview(null);
+      setCreatedInviteUrl(null);
+      setCreatedCollectionSlug(null);
+      setCopiedInvite(false);
     }
   }, [open]);
+
+  // Debounced slug check
+  React.useEffect(() => {
+    const cleanSlug = slug.trim().toLowerCase();
+    if (!cleanSlug || cleanSlug.length < 3) {
+      setSlugStatus({ available: null });
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      setIsCheckingSlug(true);
+      try {
+        const res = await collectionsApi.checkNameAvailability(cleanSlug);
+        setSlugStatus({
+          available: res.available,
+          reason: res.reason,
+        });
+      } catch {
+        // Ignore network errors on check
+        setSlugStatus({ available: true });
+      } finally {
+        setIsCheckingSlug(false);
+      }
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [slug]);
 
   // When a category is chosen, configure initial default modules
   const handleSelectCategory = (catId: string) => {
@@ -188,6 +250,22 @@ export function CreateCollectionModal({ open, onOpenChange }: CreateCollectionMo
         .toLowerCase()
         .replace(/[^a-z0-9_-]/g, "")
     );
+  };
+
+  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setAvatarFile(file);
+      setAvatarPreview(URL.createObjectURL(file));
+    }
+  };
+
+  const handleBannerChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      setBannerFile(file);
+      setBannerPreview(URL.createObjectURL(file));
+    }
   };
 
   const toggleModule = (moduleKey: string) => {
@@ -221,8 +299,13 @@ export function CreateCollectionModal({ open, onOpenChange }: CreateCollectionMo
       return;
     }
 
-    if (!cleanSlug) {
-      toast.error("Please provide a valid URL identifier");
+    if (!cleanSlug || cleanSlug.length < 3) {
+      toast.error("URL Identifier must be at least 3 characters");
+      return;
+    }
+
+    if (slugStatus.available === false) {
+      toast.error(slugStatus.reason || "This identifier is not available");
       return;
     }
 
@@ -234,30 +317,73 @@ export function CreateCollectionModal({ open, onOpenChange }: CreateCollectionMo
     setIsSubmitting(true);
     try {
       const activeCat = CATEGORIES.find((c) => c.id === selectedCategory);
+      const propsList = Array.from(new Set(["Profile", ...selectedModules]));
+
       const newCollection = await createCollection({
         collection_name: cleanSlug,
         display_name: cleanName,
         collection_type: activeCat?.title || "general",
         description: description.trim() || activeCat?.subtitle || "",
-        properties: Array.from(new Set(["Profile", ...selectedModules])),
+        properties: propsList,
         theme_color: themeColor,
         visibility,
+        avatarFile: avatarFile || undefined,
+        bannerFile: bannerFile || undefined,
         userId: user.id,
       });
 
       if (newCollection) {
         toast.success(`Collection "${cleanName}" created successfully!`);
-        onOpenChange(false);
-        selectCollectionByName(newCollection.collectionName);
-        router.push(getFirstPropertyRoute(newCollection));
+
+        // Create an initial invite code so owner can share immediately
+        let inviteUrl = "";
+        try {
+          const invRes = await collectionsApi.createInvite(newCollection.id, {
+            role: "user",
+            max_uses: 50,
+            expires_in_hours: 168,
+          });
+          if (invRes?.invite_code) {
+            inviteUrl = `${window.location.origin}/invite/${invRes.invite_code}`;
+          }
+        } catch {
+          // Ignore invite error
+        }
+
+        setCreatedInviteUrl(inviteUrl);
+        setCreatedCollectionSlug(newCollection.collectionName);
+        setCreatedCollectionProps(propsList);
+        setStep(3);
       } else {
-        toast.error("Could not create collection. Please check name availability.");
+        toast.error("Failed to create collection. Please try again.");
       }
     } catch (err: any) {
-      console.error("Create collection error:", err);
-      toast.error(err?.message || "Failed to create collection");
+      toast.error(err.message || "Failed to create collection");
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleFinishAndNavigate = () => {
+    if (createdCollectionSlug) {
+      selectCollectionByName(createdCollectionSlug);
+      const targetRoute = getFirstPropertyRoute({
+        collectionName: createdCollectionSlug,
+        properties: createdCollectionProps,
+      });
+      onOpenChange(false);
+      router.push(targetRoute);
+    } else {
+      onOpenChange(false);
+    }
+  };
+
+  const handleCopyInvite = () => {
+    if (createdInviteUrl) {
+      navigator.clipboard.writeText(createdInviteUrl);
+      setCopiedInvite(true);
+      toast.success("Invite link copied!");
+      setTimeout(() => setCopiedInvite(false), 2000);
     }
   };
 
@@ -265,37 +391,64 @@ export function CreateCollectionModal({ open, onOpenChange }: CreateCollectionMo
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100%-2rem)] sm:max-w-2xl bg-white border border-slate-200 p-0 rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col font-sans">
-        {/* Header */}
-        <div className="px-6 pt-6 pb-4 border-b border-slate-100 flex items-start justify-between">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
-              <Plus className="h-5 w-5 stroke-[2.5]" />
+      <DialogContent className="max-w-2xl p-0 overflow-hidden rounded-3xl border border-slate-200/80 shadow-2xl bg-white max-h-[92vh] flex flex-col">
+        {/* Hidden file inputs */}
+        <input
+          ref={avatarInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={handleAvatarChange}
+        />
+        <input
+          ref={bannerInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={handleBannerChange}
+        />
+
+        {/* Modal Top Header */}
+        <div className="relative bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-6 pb-7 shrink-0">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="h-10 w-10 rounded-2xl bg-white/10 backdrop-blur-md flex items-center justify-center border border-white/10 shadow-inner">
+                <Sparkles className="h-5 w-5 text-indigo-300" />
+              </div>
+              <div>
+                <DialogTitle className="text-lg font-bold text-white tracking-tight">
+                  {step === 1
+                    ? "Select Collection Type"
+                    : step === 2
+                    ? "Configure Your Collection"
+                    : "Collection Ready!"}
+                </DialogTitle>
+                <DialogDescription className="text-xs text-indigo-200/90 mt-0.5">
+                  {step === 1
+                    ? "Choose a workspace template to customize features and collaboration"
+                    : step === 2
+                    ? "Set branding, URL identifier, access privacy, and enabled modules"
+                    : "Your workspace has been created and dynamic tables provisioned"}
+                </DialogDescription>
+              </div>
             </div>
-            <div>
-              <DialogTitle className="text-xl font-extrabold text-slate-900 tracking-tight">
-                Create Collection
-              </DialogTitle>
-              <DialogDescription className="text-xs sm:text-sm font-medium text-slate-500 mt-0.5">
-                {step === 1
-                  ? "Choose a category for your collection"
-                  : `Customizing ${currentCategory?.title || "collection"} workspace`}
-              </DialogDescription>
+
+            {/* Step Indicators */}
+            <div className="flex items-center gap-1.5 bg-white/10 backdrop-blur-md px-3 py-1.5 rounded-full border border-white/10 text-xs font-semibold">
+              <span className={step >= 1 ? "text-indigo-300" : "text-white/40"}>1</span>
+              <span className="text-white/30">/</span>
+              <span className={step >= 2 ? "text-indigo-300" : "text-white/40"}>2</span>
+              <span className="text-white/30">/</span>
+              <span className={step === 3 ? "text-indigo-300" : "text-white/40"}>3</span>
             </div>
           </div>
-          <button
-            onClick={() => onOpenChange(false)}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors cursor-pointer"
-          >
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
-        {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        {/* Scrollable Content Body */}
+        <div className="p-6 overflow-y-auto flex-1">
           {step === 1 ? (
-            /* STEP 1: Categories Grid */
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
+            /* STEP 1: Category Selection Grid */
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
               {CATEGORIES.map((cat) => {
                 const Icon = cat.icon;
                 const isSelected = selectedCategory === cat.id;
@@ -337,7 +490,7 @@ export function CreateCollectionModal({ open, onOpenChange }: CreateCollectionMo
                 );
               })}
             </div>
-          ) : (
+          ) : step === 2 ? (
             /* STEP 2: Collection Details & Customization */
             <form id="create-collection-form" onSubmit={handleSubmit} className="space-y-5">
               {/* Selected Category Chip */}
@@ -358,6 +511,44 @@ export function CreateCollectionModal({ open, onOpenChange }: CreateCollectionMo
                 </button>
               </div>
 
+              {/* Branding Image Pickers (Avatar & Banner) */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700">Workspace Logo & Cover</label>
+                <div className="flex items-center gap-3">
+                  {/* Avatar Picker */}
+                  <div
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="h-16 w-16 rounded-2xl border-2 border-dashed border-slate-300 hover:border-indigo-500 flex flex-col items-center justify-center cursor-pointer overflow-hidden relative group bg-slate-50 transition-colors shrink-0"
+                    title="Upload Logo"
+                  >
+                    {avatarPreview ? (
+                      <img src={avatarPreview} alt="Logo" className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="flex flex-col items-center text-slate-400 group-hover:text-indigo-600">
+                        <Upload className="h-5 w-5" />
+                        <span className="text-[9px] font-semibold mt-0.5">Logo</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Banner Picker */}
+                  <div
+                    onClick={() => bannerInputRef.current?.click()}
+                    className="flex-1 h-16 rounded-2xl border-2 border-dashed border-slate-300 hover:border-indigo-500 flex items-center justify-center cursor-pointer overflow-hidden relative group bg-slate-50 transition-colors px-3"
+                    title="Upload Cover Banner"
+                  >
+                    {bannerPreview ? (
+                      <img src={bannerPreview} alt="Banner" className="h-full w-full object-cover rounded-xl" />
+                    ) : (
+                      <div className="flex items-center gap-2 text-slate-400 group-hover:text-indigo-600">
+                        <ImageIcon className="h-5 w-5" />
+                        <span className="text-xs font-medium">Add header cover banner (optional)</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               {/* Collection Name & Identifier */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
@@ -376,14 +567,34 @@ export function CreateCollectionModal({ open, onOpenChange }: CreateCollectionMo
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
                     <span>URL Identifier / Slug</span>
-                    <span className="text-[10px] text-slate-400 font-normal">Alphanumeric</span>
+                    {isCheckingSlug ? (
+                      <span className="text-[10px] text-slate-400 flex items-center gap-1">
+                        <Loader2 className="h-3 w-3 animate-spin" /> Checking...
+                      </span>
+                    ) : slugStatus.available === true ? (
+                      <span className="text-[10px] text-emerald-600 font-semibold flex items-center gap-0.5">
+                        <Check className="h-3 w-3" /> Available
+                      </span>
+                    ) : slugStatus.available === false ? (
+                      <span className="text-[10px] text-rose-500 font-medium flex items-center gap-0.5">
+                        <AlertCircle className="h-3 w-3" /> {slugStatus.reason || "Taken"}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] text-slate-400 font-normal">Alphanumeric</span>
+                    )}
                   </label>
                   <Input
                     required
                     placeholder="e.g., tech_innovators"
                     value={slug}
                     onChange={(e) => handleSlugChange(e.target.value)}
-                    className="rounded-xl border-slate-200 text-sm font-mono focus-visible:ring-indigo-600"
+                    className={`rounded-xl border-slate-200 text-sm font-mono focus-visible:ring-indigo-600 ${
+                      slugStatus.available === true
+                        ? "border-emerald-300 bg-emerald-50/20"
+                        : slugStatus.available === false
+                        ? "border-rose-300 bg-rose-50/20"
+                        : ""
+                    }`}
                   />
                 </div>
               </div>
@@ -406,10 +617,10 @@ export function CreateCollectionModal({ open, onOpenChange }: CreateCollectionMo
               <div className="space-y-2">
                 <label className="text-xs font-bold text-slate-700 flex items-center justify-between">
                   <span>Enabled Modules & Features</span>
-                  <span className="text-[11px] text-indigo-600 font-medium">Customizable</span>
+                  <span className="text-[11px] text-indigo-600 font-medium">Auto-Provisioned</span>
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {AVAILABLE_MODULES.map((mod) => {
+                  {DEFAULT_MODULES.map((mod) => {
                     const Icon = mod.icon;
                     const isChecked = selectedModules.includes(mod.key);
                     const isMandatory = mod.required;
@@ -517,61 +728,112 @@ export function CreateCollectionModal({ open, onOpenChange }: CreateCollectionMo
                 </div>
               </div>
             </form>
+          ) : (
+            /* STEP 3: Success & Invite Link Share */
+            <div className="py-4 text-center space-y-6">
+              <div className="h-16 w-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto shadow-sm">
+                <Check className="h-8 w-8 stroke-[3]" />
+              </div>
+
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">
+                  Workspace Created Successfully!
+                </h3>
+                <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                  You are now the owner of this workspace. Dynamic database tables have been provisioned and ready for your team.
+                </p>
+              </div>
+
+              {createdInviteUrl && (
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-left space-y-2 max-w-md mx-auto">
+                  <label className="text-xs font-bold text-slate-700">Shareable Invite Link</label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      readOnly
+                      value={createdInviteUrl}
+                      className="h-10 rounded-xl border-slate-200 text-xs font-mono bg-white select-all"
+                    />
+                    <Button
+                      type="button"
+                      onClick={handleCopyInvite}
+                      className="h-10 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold gap-1.5 shrink-0"
+                    >
+                      {copiedInvite ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                      <span>{copiedInvite ? "Copied" : "Copy"}</span>
+                    </Button>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Anyone with this link can join your workspace directly.
+                  </p>
+                </div>
+              )}
+            </div>
           )}
         </div>
 
-        {/* Modal Footer */}
-        <div className="px-6 py-4 bg-slate-50/80 border-t border-slate-100 flex items-center justify-end gap-3">
+        {/* Modal Bottom Action Bar */}
+        <div className="p-5 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between shrink-0">
           {step === 1 ? (
             <>
               <Button
                 type="button"
                 variant="outline"
                 onClick={() => onOpenChange(false)}
-                className="rounded-xl px-5 h-10 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-800 font-semibold text-xs"
+                className="rounded-xl border-slate-200 text-xs font-semibold px-4 cursor-pointer"
               >
                 Cancel
               </Button>
               <Button
                 type="button"
                 onClick={handleNext}
-                className="rounded-xl px-6 h-10 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs gap-2 shadow-xs"
+                className="rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-5 gap-1.5 shadow-sm cursor-pointer"
               >
-                <span>Next</span>
-                <ArrowRight className="h-3.5 w-3.5" />
+                <span>Continue</span>
+                <ArrowRight className="h-4 w-4" />
               </Button>
             </>
-          ) : (
+          ) : step === 2 ? (
             <>
               <Button
                 type="button"
                 variant="outline"
                 onClick={handleBack}
                 disabled={isSubmitting}
-                className="rounded-xl px-5 h-10 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-800 font-semibold text-xs gap-1.5"
+                className="rounded-xl border-slate-200 text-xs font-semibold px-4 gap-1.5 cursor-pointer"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
+                <ArrowLeft className="h-4 w-4" />
                 <span>Back</span>
               </Button>
               <Button
-                form="create-collection-form"
                 type="submit"
-                disabled={isSubmitting}
-                className="rounded-xl px-6 h-10 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs gap-2 shadow-xs"
+                form="create-collection-form"
+                disabled={isSubmitting || !collectionName.trim() || slugStatus.available === false}
+                className="rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-6 gap-2 shadow-sm cursor-pointer"
               >
                 {isSubmitting ? (
                   <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    <span>Creating Workspace...</span>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Provisioning Workspace...</span>
                   </>
                 ) : (
                   <>
-                    <Sparkles className="h-3.5 w-3.5" />
+                    <Sparkles className="h-4 w-4" />
                     <span>Create Collection</span>
                   </>
                 )}
               </Button>
             </>
+          ) : (
+            <div className="w-full flex justify-end">
+              <Button
+                type="button"
+                onClick={handleFinishAndNavigate}
+                className="rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-6 gap-2 shadow-sm cursor-pointer"
+              >
+                <span>Go to Workspace</span>
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            </div>
           )}
         </div>
       </DialogContent>

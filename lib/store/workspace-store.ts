@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { Collection } from "@/lib/types/collection";
 import { apiClient } from "@/lib/api/client";
+import { collectionsApi } from "@/lib/api/collections";
 
 export interface CreateCollectionParams {
   collection_name: string;
@@ -10,6 +11,11 @@ export interface CreateCollectionParams {
   properties?: string[];
   theme_color?: string;
   visibility?: string;
+  avatar_url?: string;
+  banner_url?: string;
+  avatarFile?: File;
+  bannerFile?: File;
+  settings?: Record<string, any>;
   userId?: number;
 }
 
@@ -29,6 +35,7 @@ interface WorkspaceState {
   setSidebarCollapsed: (collapsed: boolean) => void;
   setMobileNavOpen: (open: boolean) => void;
   joinCollection: (collectionId: number, userId: number) => Promise<boolean>;
+  joinByInvite: (inviteCode: string) => Promise<{ success: boolean; message?: string; collection?: Collection }>;
   createCollection: (params: CreateCollectionParams) => Promise<Collection | null>;
 }
 
@@ -58,6 +65,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
               properties: Array.isArray(rawCol.properties) ? rawCol.properties : ["Chat", "Profile"],
               collectionTables: rawCol.collection_tables || [],
               isMuted: item.is_muted ?? false,
+              displayName: rawCol.display_name || rawCol.collection_name,
+              avatarUrl: rawCol.avatar_url || rawCol.icon_url,
+              bannerUrl: rawCol.banner_url || rawCol.cover_url,
+              themeColor: rawCol.theme_color || "#4F46E5",
+              visibility: rawCol.visibility || "public",
+              role: item.role || rawCol.role || "user",
+              createdBy: rawCol.created_by,
+              settings: rawCol.settings,
               createdAt: rawCol.created_at,
               updatedAt: rawCol.updated_at,
             };
@@ -76,6 +91,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             properties: Array.isArray(rawCol.properties) ? rawCol.properties : ["Chat", "Profile"],
             collectionTables: rawCol.collection_tables || [],
             isMuted: rawCol.is_muted ?? false,
+            displayName: rawCol.display_name || rawCol.collection_name,
+            avatarUrl: rawCol.avatar_url || rawCol.icon_url,
+            bannerUrl: rawCol.banner_url || rawCol.cover_url,
+            themeColor: rawCol.theme_color || "#4F46E5",
+            visibility: rawCol.visibility || "public",
+            role: rawCol.role || "viewer",
+            createdBy: rawCol.created_by,
+            settings: rawCol.settings,
             createdAt: rawCol.created_at,
             updatedAt: rawCol.updated_at,
           }))
@@ -221,6 +244,32 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
     }
   },
 
+  joinByInvite: async (inviteCode: string) => {
+    try {
+      const res = await collectionsApi.joinByInvite(inviteCode);
+      await get().loadCollections();
+      const matched = get().collections.find(
+        (c) =>
+          c.id === res?.collection?.id ||
+          c.collectionName.toLowerCase() === res?.collection?.collection_name?.toLowerCase()
+      );
+      if (matched) {
+        set({ activeCollection: matched });
+      }
+      return {
+        success: true,
+        message: res.message || "Successfully joined workspace",
+        collection: matched,
+      };
+    } catch (err: any) {
+      console.error("Failed to join by invite:", err);
+      return {
+        success: false,
+        message: err.message || "Failed to join using invite code",
+      };
+    }
+  },
+
   createCollection: async (params: CreateCollectionParams) => {
     try {
       const payload: Record<string, any> = {
@@ -234,6 +283,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       if (params.display_name) payload.display_name = params.display_name;
       if (params.theme_color) payload.theme_color = params.theme_color;
       if (params.visibility) payload.visibility = params.visibility;
+      if (params.avatar_url) payload.avatar_url = params.avatar_url;
+      if (params.banner_url) payload.banner_url = params.banner_url;
+      if (params.settings) payload.settings = params.settings;
 
       let createdCol: Collection | null = null;
       let newColId: number | null = null;
@@ -253,6 +305,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             properties: colData.properties || params.properties || ["Chat", "Profile"],
             collectionTables: colData.collection_tables || [],
             isMuted: false,
+            displayName: colData.display_name || params.display_name || params.collection_name,
+            avatarUrl: colData.avatar_url || params.avatar_url,
+            bannerUrl: colData.banner_url || params.banner_url,
+            themeColor: colData.theme_color || params.theme_color || "#4F46E5",
+            visibility: colData.visibility || params.visibility || "public",
+            role: "owner",
+            createdBy: colData.created_by || params.userId,
+            settings: colData.settings || params.settings,
             createdAt: colData.created_at || new Date().toISOString(),
             updatedAt: colData.updated_at || new Date().toISOString(),
           };
@@ -270,6 +330,14 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           properties: params.properties || ["Chat", "Profile"],
           collectionTables: [],
           isMuted: false,
+          displayName: params.display_name || params.collection_name,
+          avatarUrl: params.avatar_url,
+          bannerUrl: params.banner_url,
+          themeColor: params.theme_color || "#4F46E5",
+          visibility: params.visibility || "public",
+          role: "owner",
+          createdBy: params.userId,
+          settings: params.settings,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
         };
@@ -286,6 +354,30 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
           });
         } catch {
           // Ignore if backend auto-assigned or endpoint pending
+        }
+
+        // Handle avatar upload if provided
+        if (params.avatarFile) {
+          try {
+            const avatarRes = await collectionsApi.uploadAvatar(newColId, params.avatarFile);
+            if (avatarRes?.url) {
+              createdCol.avatarUrl = avatarRes.url;
+            }
+          } catch (uploadErr) {
+            console.warn("Failed to upload collection avatar:", uploadErr);
+          }
+        }
+
+        // Handle banner upload if provided
+        if (params.bannerFile) {
+          try {
+            const bannerRes = await collectionsApi.uploadBanner(newColId, params.bannerFile);
+            if (bannerRes?.url) {
+              createdCol.bannerUrl = bannerRes.url;
+            }
+          } catch (uploadErr) {
+            console.warn("Failed to upload collection banner:", uploadErr);
+          }
         }
       }
 
