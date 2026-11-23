@@ -86,8 +86,14 @@ export function getCollectionTabs(collection: {
   if (lowerProps.includes("company_profile") || slug.includes("nexonetics")) {
     tabs.push({ id: "company", label: "Company Profile", href: `/workspace/${slug}/company`, icon: Building2 });
   }
+  if (lowerProps.includes("job") || lowerProps.includes("jobs")) {
+    tabs.push({ id: "jobs", label: "Jobs", href: `/workspace/${slug}/jobs`, icon: Briefcase });
+  }
+  if (lowerProps.includes("gig_home") || lowerProps.includes("gigs")) {
+    tabs.push({ id: "gigs", label: "Services & Pros", href: `/workspace/${slug}/gigs`, icon: Wrench });
+  }
   if (lowerProps.includes("nexo_feeds")) {
-    tabs.push({ id: "feeds", label: "Company Feeds", href: `/workspace/${slug}/feeds`, icon: Radio });
+    tabs.push({ id: "feeds", label: "Community Feeds", href: `/workspace/${slug}/feeds`, icon: Radio });
   }
   if (lowerProps.includes("chat")) {
     tabs.push({ id: "chat", label: "Team Chat", href: `/workspace/${slug}/chat`, icon: MessageSquare });

@@ -37,6 +37,8 @@ interface WorkspaceState {
   joinCollection: (collectionId: number, userId: number) => Promise<boolean>;
   joinByInvite: (inviteCode: string) => Promise<{ success: boolean; message?: string; collection?: Collection }>;
   createCollection: (params: CreateCollectionParams) => Promise<Collection | null>;
+  updateCollectionInStore: (id: number, data: Partial<Collection>) => void;
+  removeCollectionFromStore: (id: number) => void;
 }
 
 export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
@@ -319,30 +321,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             updatedAt: colData.updated_at || new Date().toISOString(),
           };
         }
-      } catch (postErr) {
-        console.warn("Backend /collections/ direct call fallback:", postErr);
-        // Fallback for seamless local preview if backend endpoint is still deploying
-        newColId = Date.now();
-        createdCol = {
-          id: newColId,
-          collectionName: params.collection_name,
-          collectionType: params.collection_type || "general",
-          description: params.description || "",
-          status: "active",
-          properties: params.properties || ["Chat", "Profile"],
-          collectionTables: [],
-          isMuted: false,
-          displayName: params.display_name || params.collection_name,
-          avatarUrl: params.avatar_url,
-          bannerUrl: params.banner_url,
-          themeColor: params.theme_color || "#4F46E5",
-          visibility: params.visibility || "public",
-          role: "owner",
-          createdBy: params.userId,
-          settings: params.settings,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        };
+      } catch (postErr: any) {
+        console.error("Backend /collections/ direct call failed:", postErr);
+        throw postErr;
       }
 
       if (createdCol && newColId && params.userId) {
@@ -403,9 +384,39 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       get().loadCollections().catch(() => {});
 
       return createdCol;
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to create collection:", err);
-      return null;
+      throw err;
     }
+  },
+
+  updateCollectionInStore: (id: number, data: Partial<Collection>) => {
+    set((state) => {
+      const updatedCollections = state.collections.map((col) =>
+        col.id === id ? { ...col, ...data } : col
+      );
+      const updatedActive =
+        state.activeCollection?.id === id
+          ? { ...state.activeCollection, ...data }
+          : state.activeCollection;
+      return {
+        collections: updatedCollections,
+        activeCollection: updatedActive,
+      };
+    });
+  },
+
+  removeCollectionFromStore: (id: number) => {
+    set((state) => {
+      const updatedCollections = state.collections.filter((col) => col.id !== id);
+      const updatedActive =
+        state.activeCollection?.id === id
+          ? updatedCollections[0] || null
+          : state.activeCollection;
+      return {
+        collections: updatedCollections,
+        activeCollection: updatedActive,
+      };
+    });
   },
 }));

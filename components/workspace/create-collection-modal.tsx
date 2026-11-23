@@ -75,7 +75,7 @@ export const CATEGORIES: CategoryOption[] = [
     icon: Calendar,
     iconColor: "text-emerald-600",
     iconBg: "bg-emerald-100",
-    defaultProperties: ["Appointments", "Chat", "Profile"],
+    defaultProperties: ["Chat", "Profile", "Nexo_Feeds"],
   },
   {
     id: "groups",
@@ -115,14 +115,24 @@ const THEME_COLORS = [
   { label: "Amber", value: "#D97706", bgClass: "bg-amber-600" },
 ];
 
-const DEFAULT_MODULES = [
+export interface ModuleOption {
+  key: string;
+  label: string;
+  icon: React.ElementType;
+  desc: string;
+  required?: boolean;
+  disabled?: boolean;
+  comingSoon?: boolean;
+}
+
+export const DEFAULT_MODULES: ModuleOption[] = [
   { key: "Chat", label: "Team & DM Chat", icon: MessageSquare, desc: "Direct messages, voice and video calling" },
   { key: "Profile", label: "Member Profiles", icon: User, desc: "User bios, roles, and contacts", required: true },
   { key: "Nexo_Feeds", label: "Community Feeds", icon: Radio, desc: "Announcements, posts, and reactions" },
   { key: "Job", label: "Jobs & Applications", icon: Briefcase, desc: "Job listings and candidate CVs" },
   { key: "Gig_Home", label: "Services & Pros", icon: Wrench, desc: "Marketplace for gig services" },
   { key: "Guest", label: "Helpdesk & Support", icon: Headphones, desc: "Ticketing and support channels" },
-  { key: "Appointments", label: "Calendar Bookings", icon: Calendar, desc: "Schedule appointments and meetups" },
+  { key: "Appointments", label: "Calendar Bookings", icon: Calendar, desc: "Schedule appointments and meetups", disabled: true, comingSoon: true },
 ];
 
 interface CreateCollectionModalProps {
@@ -270,6 +280,11 @@ export function CreateCollectionModal({ open, onOpenChange }: CreateCollectionMo
 
   const toggleModule = (moduleKey: string) => {
     if (moduleKey === "Profile") return; // Profile is mandatory
+    const modConfig = DEFAULT_MODULES.find((m) => m.key === moduleKey);
+    if (modConfig?.disabled) {
+      toast.info("This module is currently in development and coming soon.");
+      return;
+    }
     if (selectedModules.includes(moduleKey)) {
       setSelectedModules(selectedModules.filter((m) => m !== moduleKey));
     } else {
@@ -624,32 +639,50 @@ export function CreateCollectionModal({ open, onOpenChange }: CreateCollectionMo
                     const Icon = mod.icon;
                     const isChecked = selectedModules.includes(mod.key);
                     const isMandatory = mod.required;
+                    const isDisabled = mod.disabled;
 
                     return (
                       <div
                         key={mod.key}
-                        onClick={() => toggleModule(mod.key)}
-                        className={`p-2.5 rounded-xl border flex items-center justify-between transition-colors cursor-pointer select-none ${
-                          isChecked
-                            ? "border-indigo-300 bg-indigo-50/30 text-indigo-900"
-                            : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+                        onClick={() => !isDisabled && toggleModule(mod.key)}
+                        className={`p-2.5 rounded-xl border flex items-center justify-between transition-colors select-none ${
+                          isDisabled
+                            ? "border-slate-200 bg-slate-50/70 opacity-60 cursor-not-allowed text-slate-400"
+                            : isChecked
+                            ? "border-indigo-300 bg-indigo-50/30 text-indigo-900 cursor-pointer"
+                            : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700 cursor-pointer"
                         }`}
                       >
-                        <div className="flex items-center gap-2.5">
-                          <div className={`p-1.5 rounded-lg ${isChecked ? "bg-indigo-100 text-indigo-600" : "bg-slate-100 text-slate-500"}`}>
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`p-1.5 rounded-lg shrink-0 ${
+                              isDisabled
+                                ? "bg-slate-100 text-slate-400"
+                                : isChecked
+                                ? "bg-indigo-100 text-indigo-600"
+                                : "bg-slate-100 text-slate-500"
+                            }`}
+                          >
                             <Icon className="h-4 w-4" />
                           </div>
-                          <div>
-                            <p className="text-xs font-bold">{mod.label}</p>
-                            <p className="text-[10px] text-slate-400">{mod.desc}</p>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <p className="text-xs font-bold truncate">{mod.label}</p>
+                              {mod.comingSoon && (
+                                <span className="text-[9px] font-semibold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-700 shrink-0">
+                                  Coming Soon
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[10px] text-slate-400 truncate">{mod.desc}</p>
                           </div>
                         </div>
                         <input
                           type="checkbox"
                           checked={isChecked}
-                          disabled={isMandatory}
+                          disabled={isMandatory || isDisabled}
                           onChange={() => {}}
-                          className="h-4 w-4 rounded text-indigo-600 border-slate-300 focus:ring-indigo-500"
+                          className="h-4 w-4 rounded text-indigo-600 border-slate-300 focus:ring-indigo-500 disabled:opacity-40 shrink-0"
                         />
                       </div>
                     );

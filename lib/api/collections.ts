@@ -108,6 +108,20 @@ export interface JoinRequestItem {
   };
 }
 
+export interface CollectionMemberItem {
+  id: number;
+  user_id: number;
+  collection_id: number;
+  role: string;
+  is_active: boolean;
+  email?: string;
+  username?: string;
+  full_name?: string;
+  display_name?: string;
+  avatar_url?: string;
+  created_at?: string;
+}
+
 export const collectionsApi = {
   /**
    * Check if a collection name / slug is available
@@ -238,13 +252,41 @@ export const collectionsApi = {
   },
 
   /**
-   * Update collection details
+   * Update collection details (uses PUT /collections/{id})
    */
   async updateCollection(
     collectionId: number | string,
     data: Partial<CreateCollectionPayload>
   ): Promise<CollectionResponse> {
-    return apiClient.patch<CollectionResponse>(`collections/${collectionId}`, data);
+    return apiClient.put<CollectionResponse>(`collections/${collectionId}`, data);
+  },
+
+  /**
+   * Get collection members list
+   */
+  async getCollectionMembers(collectionId: number | string): Promise<CollectionMemberItem[]> {
+    return apiClient.get<CollectionMemberItem[]>(`user-collections/collections/${collectionId}/users/`);
+  },
+
+  /**
+   * Update a member's role in a collection
+   */
+  async updateMemberRole(
+    collectionId: number | string,
+    userId: number | string,
+    role: string
+  ): Promise<any> {
+    return apiClient.put(`user-collections/collections/${collectionId}/users/${userId}/`, { role });
+  },
+
+  /**
+   * Remove a member from a collection
+   */
+  async removeMember(
+    collectionId: number | string,
+    userId: number | string
+  ): Promise<any> {
+    return apiClient.delete(`user-collections/collections/${collectionId}/users/${userId}/`);
   },
 
   /**
