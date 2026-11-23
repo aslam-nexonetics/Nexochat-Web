@@ -18,6 +18,7 @@ import {
   Loader2,
   Sparkles,
   Link2,
+  Compass,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -198,19 +199,11 @@ export default function NexoHomePage() {
           <div className="flex items-center gap-2.5">
             <Button
               variant="outline"
-              onClick={() => setIsInviteModalOpen(true)}
-              className="rounded-xl border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold text-xs h-10 px-4 gap-1.5 cursor-pointer"
-            >
-              <Link2 className="h-3.5 w-3.5 text-indigo-600" />
-              <span>Join with Code</span>
-            </Button>
-            <Button
-              variant="outline"
               onClick={() => setIsJoinModalOpen(true)}
               className="rounded-xl border-slate-200 text-slate-700 hover:bg-slate-100 font-semibold text-xs h-10 px-4 gap-1.5 cursor-pointer"
             >
-              <Sparkles className="h-3.5 w-3.5 text-indigo-600" />
-              <span>Discover</span>
+              <Compass className="h-4 w-4 text-indigo-600" />
+              <span>Browse Collections</span>
             </Button>
             <Button
               onClick={() => setIsCreateModalOpen(true)}
@@ -341,11 +334,25 @@ export default function NexoHomePage() {
       <Dialog open={isJoinModalOpen} onOpenChange={setIsJoinModalOpen}>
         <DialogContent className="sm:max-w-xl bg-white border border-slate-200 p-5 sm:p-6 rounded-2xl shadow-xl max-h-[85vh] flex flex-col">
           <DialogHeader>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold mb-2 border border-indigo-200 w-fit">
-              <Sparkles className="h-3 w-3" />
-              <span>Discover Collections</span>
+            <div className="flex items-center justify-between">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold border border-indigo-200 w-fit">
+                <Sparkles className="h-3 w-3" />
+                <span>Discover Collections</span>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setIsJoinModalOpen(false);
+                  setIsInviteModalOpen(true);
+                }}
+                className="rounded-xl border-slate-200 text-indigo-600 hover:bg-indigo-50 font-semibold text-xs h-8 px-3 gap-1.5 cursor-pointer"
+              >
+                <Link2 className="h-3.5 w-3.5" />
+                <span>Join with Code</span>
+              </Button>
             </div>
-            <DialogTitle className="text-xl font-bold text-slate-900">
+            <DialogTitle className="text-xl font-bold text-slate-900 mt-2">
               Join a Workspace Collection
             </DialogTitle>
             <DialogDescription className="text-xs text-slate-500">

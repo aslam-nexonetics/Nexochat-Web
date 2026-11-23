@@ -289,10 +289,12 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
       let createdCol: Collection | null = null;
       let newColId: number | null = null;
+      let alreadyMember = false;
 
       try {
         const res = await apiClient.post<any>("/collections/", payload);
         const colData = res?.collection || res;
+        alreadyMember = !!res?.membership;
         if (colData && (colData.id || colData.collection_name)) {
           const resolvedId = Number(colData.id) || Date.now();
           newColId = resolvedId;
@@ -344,16 +346,18 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       }
 
       if (createdCol && newColId && params.userId) {
-        // Attempt to link current user to new collection
-        try {
-          await apiClient.post(`/user-collections/collections/${newColId}/users/`, {
-            collection_id: String(newColId),
-            role: "owner",
-            permissions: { is_owner: true },
-            user_id: String(params.userId),
-          });
-        } catch {
-          // Ignore if backend auto-assigned or endpoint pending
+        // Attempt to link current user to new collection only if not already assigned
+        if (!alreadyMember) {
+          try {
+            await apiClient.post(`/user-collections/collections/${newColId}/users/`, {
+              collection_id: String(newColId),
+              role: "owner",
+              permissions: { is_owner: true },
+              user_id: String(params.userId),
+            });
+          } catch {
+            // Ignore if backend auto-assigned or endpoint pending
+          }
         }
 
         // Handle avatar upload if provided
