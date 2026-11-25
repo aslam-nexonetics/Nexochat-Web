@@ -145,6 +145,21 @@ export class GigBotKnowledgeEngine {
       };
     }
 
+    // 2.5. Book Appointment Intent (matching reference UI Screen 1)
+    if (
+      query.includes("book") ||
+      query.includes("appointment") ||
+      query.includes("schedule") ||
+      query.includes("slot") ||
+      query.includes("hire")
+    ) {
+      return {
+        text: "Sure! I'd be happy to help. Let's find the best date and time for your appointment.",
+        suggestions: ["Working hours", "Service charges", "Emergency services"],
+        action: "book_appointment",
+      };
+    }
+
     // 3. Pricing & Inspection Charges
     if (
       query.includes("rate") ||

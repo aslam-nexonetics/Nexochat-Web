@@ -218,3 +218,20 @@ export interface GigPointsWallet {
   completedWorksCount: number;
   recentTransactions: GigPointTransaction[];
 }
+
+export interface GigTimeSlot {
+  slotId: string;
+  displayText: string;
+  startTime: string;
+  endTime: string;
+  isAvailable: boolean;
+  reason?: string | null;
+}
+
+export interface GigDayAvailability {
+  date: string;
+  status: "available" | "fully_booked" | "off_day" | "past" | string;
+  availableSlotsCount: number;
+  isWorkingDay: boolean;
+  note?: string | null;
+}

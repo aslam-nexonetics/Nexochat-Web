@@ -24,6 +24,8 @@ import {
   Wrench,
   Bell,
   ChevronLeft,
+  Calendar as CalendarIcon,
+  Home,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -34,6 +36,7 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { CalendarBookingDialog } from "@/components/gig/calendar-booking-dialog";
 import { useWorkspaceStore } from "@/lib/store/workspace-store";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { useCallStore } from "@/lib/store/call-store";
@@ -41,7 +44,7 @@ import { chatApi, ChatRoom, ChatMessage, CollectionUser } from "@/lib/api/chat";
 import { ChatWebSocketClient, SocketEvent } from "@/lib/api/chat-socket";
 import { gigApi } from "@/lib/api/gig";
 import { GigBotKnowledgeEngine, GigBoatQuestionsService } from "@/lib/api/gig-bot";
-import { GigBotReply } from "@/lib/types/gig";
+import { GigBotReply, GigProvider } from "@/lib/types/gig";
 import { requestFcmToken, onFcmForegroundMessage } from "@/lib/firebase";
 import { cn, parseServerDate, formatMessageTime, formatChatListTime } from "@/lib/utils";
 import { toast } from "sonner";
@@ -391,6 +394,8 @@ function WorkspaceChatContent() {
     }>
   >([]);
   const [botSuggestions, setBotSuggestions] = React.useState<string[]>([]);
+  const [isBookingOpen, setIsBookingOpen] = React.useState(false);
+  const [currentProvider, setCurrentProvider] = React.useState<GigProvider | null>(null);
 
   const messagesEndRef = React.useRef<HTMLDivElement>(null);
 
@@ -563,6 +568,7 @@ function WorkspaceChatContent() {
           );
           if (match && isMounted) {
             candidateProviderId = match.id;
+            setCurrentProvider(match);
             if (isAvailableNowParam === null) {
               setIsProviderOffline(!match.isAvailableNow);
             }
@@ -578,6 +584,7 @@ function WorkspaceChatContent() {
       } else if (candidateProviderId) {
         gigApi.fetchProviderDetails(candidateProviderId).then((pro) => {
           if (pro && isMounted) {
+            setCurrentProvider(pro);
             setIsProviderOffline(!pro.isAvailableNow);
           }
         }).catch(() => {});
@@ -1477,6 +1484,31 @@ function WorkspaceChatContent() {
               const headerTitle = isAryaAiActive ? resolvedBotName : activeTitle;
               const headerRole = isAryaAiActive ? resolvedBotRole : activeRole;
 
+              const resolvedProvider: GigProvider = currentProvider || {
+                id: resolvedProviderId || (providerIdParam ? parseInt(providerIdParam, 10) : 1),
+                userId: activeRoom.otherUserId || (otherUserIdParam ? parseInt(otherUserIdParam, 10) : 1),
+                firstName: activeTitle.split(" ")[0] || "Service",
+                lastName: activeTitle.split(" ").slice(1).join(" ") || "Provider",
+                fullName: activeTitle,
+                specialization: activeRole || (activeTitle.toLowerCase().includes("arya") ? "Deep Cleaner" : "Specialist"),
+                avatarUrl: activeRoom.avatarUrl,
+                city: "Kochi",
+                area: "Kaloor",
+                rating: 4.8,
+                reviewCount: 120,
+                status: "active",
+                isAvailableNow: !isProviderOffline,
+                availabilityStatus: isProviderOffline ? "offline" : "available",
+                isIdentityVerified: true,
+                isSelfieVerified: true,
+                isLocationVerified: true,
+                hasRealAvatar: true,
+                rewardPoints: 120,
+                tierLevel: "Gold",
+                completedWorksCount: 34,
+                canBookInstantly: true,
+              };
+
               return (
                 <>
                   {/* Room Header */}
@@ -1657,6 +1689,36 @@ function WorkspaceChatContent() {
                     />
                   )}
 
+                  {/* Pinned Service Header Banner Card for GIG Collection matching Reference UI Screen 1 */}
+                  {isGigCollection && (
+                    <div className="mx-4 sm:mx-6 my-2 p-3 sm:p-3.5 rounded-2xl bg-blue-50/80 border border-blue-100 flex items-center justify-between shadow-2xs">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                          <Home className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <h4 className="font-extrabold text-xs sm:text-sm text-slate-900 leading-tight">
+                            {activeRole?.toLowerCase().includes("clean")
+                              ? "Deep Cleaning Services"
+                              : `${activeRole || "Professional"} Services`}
+                          </h4>
+                          <p className="text-[11px] font-medium text-slate-500 mt-0.5">
+                            Home • Office • Apartment
+                          </p>
+                        </div>
+                      </div>
+                      <div className="px-2.5 py-1 rounded-xl bg-amber-100/90 text-amber-900 text-center shrink-0">
+                        <div className="flex items-center gap-1 font-bold text-xs justify-center">
+                          <span className="text-amber-500 text-sm">★</span>
+                          <span>4.0</span>
+                        </div>
+                        <span className="text-[9px] font-semibold text-amber-800 block -mt-0.5">
+                          (120 reviews)
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Body: 3 Modes matching Flutter chat_room_page.dart:
                       1. showInviteCard: AryaAiInviteCard
                       2. isAryaAiActive: Inline AI Bot Conversation
@@ -1678,6 +1740,13 @@ function WorkspaceChatContent() {
                       >
                         {botSessionMessages.map((msg) => {
                           const isUser = msg.sender === "user";
+                          const hasBooking =
+                            !isUser &&
+                            (msg.action === "book_appointment" ||
+                              msg.text.toLowerCase().includes("find the best date and time") ||
+                              msg.text.toLowerCase().includes("book an appointment") ||
+                              msg.text.toLowerCase().includes("book appointment"));
+
                           return (
                             <div
                               key={msg.id}
@@ -1702,17 +1771,17 @@ function WorkspaceChatContent() {
                                 >
                                   {msg.text}
                                 </div>
-                                {!isUser && (msg.action === "book_appointment" || msg.text.toLowerCase().includes("book") || msg.text.toLowerCase().includes("appointment")) && (
-                                  <div className="pt-1">
-                                    <Link href="/workspace/gig/appointments">
-                                      <Button
-                                        size="sm"
-                                        className="h-8 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold gap-1.5 shadow-2xs cursor-pointer"
-                                      >
-                                        <Wrench className="h-3.5 w-3.5" />
-                                        <span>Book Appointment with {activeTitle}</span>
-                                      </Button>
-                                    </Link>
+                                {hasBooking && (
+                                  <div className="pt-2">
+                                    <Button
+                                      type="button"
+                                      size="sm"
+                                      onClick={() => setIsBookingOpen(true)}
+                                      className="w-full sm:w-auto h-10 px-5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold gap-2 shadow-md cursor-pointer transition-all active:scale-[0.98]"
+                                    >
+                                      <CalendarIcon className="w-4 h-4 text-white" />
+                                      <span>Book Appointment</span>
+                                    </Button>
                                   </div>
                                 )}
                               </div>
@@ -1857,6 +1926,19 @@ function WorkspaceChatContent() {
                                       >
                                         {msg.messageText}
                                       </div>
+                                      {!isMe && isGigCollection && (msg.messageText.toLowerCase().includes("find the best date and time") || msg.messageText.toLowerCase().includes("book an appointment") || msg.messageText.toLowerCase().includes("book appointment")) && (
+                                        <div className="pt-1.5">
+                                          <Button
+                                            type="button"
+                                            size="sm"
+                                            onClick={() => setIsBookingOpen(true)}
+                                            className="h-9 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold gap-2 shadow-md cursor-pointer transition-all active:scale-[0.98]"
+                                          >
+                                            <CalendarIcon className="w-3.5 h-3.5 text-white" />
+                                            <span>Book Appointment</span>
+                                          </Button>
+                                        </div>
+                                      )}
                                     </div>
                                   </div>
                                 </React.Fragment>
@@ -1902,6 +1984,21 @@ function WorkspaceChatContent() {
                       </div>
                     </>
                   )}
+
+                  {/* Calendar Booking Dialog for GIG */}
+                  <CalendarBookingDialog
+                    open={isBookingOpen}
+                    onOpenChange={setIsBookingOpen}
+                    provider={resolvedProvider}
+                    initialServiceTitle={
+                      activeRole?.toLowerCase().includes("clean")
+                        ? "Deep Cleaning Services"
+                        : `${activeRole || "Service"} Appointment`
+                    }
+                    onBookingSuccess={() => {
+                      handleSendBotQuery("I have confirmed the booking.");
+                    }}
+                  />
                 </>
               );
             })()

@@ -68,6 +68,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { CalendarBookingDialog } from "@/components/gig/calendar-booking-dialog";
 import { useWorkspaceStore } from "@/lib/store/workspace-store";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { gigApi } from "@/lib/api/gig";
@@ -1181,122 +1182,16 @@ export default function WorkspaceGigsPage() {
       {/* ────────────────────────────────────────────────────────────────────────── */}
       {/* 2. DIRECT APPOINTMENT BOOKING MODAL                                       */}
       {/* ────────────────────────────────────────────────────────────────────────── */}
-      <Dialog open={!!bookingProvider} onOpenChange={(open) => !open && setBookingProvider(null)}>
-        <DialogContent className="sm:max-w-lg bg-white border border-slate-200 p-5 sm:p-6 rounded-2xl sm:rounded-3xl shadow-xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="text-base font-extrabold text-slate-900">
-              Schedule Service Appointment
-            </DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">
-              Request a confirmed time slot with {bookingProvider?.fullName || bookingProvider?.firstName}.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleSubmitBooking} className="space-y-4 pt-2">
-            <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1">Service Title</label>
-              <input
-                type="text"
-                required
-                value={bookingForm.serviceTitle}
-                onChange={(e) => setBookingForm({ ...bookingForm, serviceTitle: e.target.value })}
-                className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-hidden focus:border-emerald-600"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Date</label>
-                <input
-                  type="date"
-                  required
-                  value={bookingForm.scheduledDate}
-                  onChange={(e) => setBookingForm({ ...bookingForm, scheduledDate: e.target.value })}
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-hidden focus:border-emerald-600"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Preferred Slot</label>
-                <select
-                  value={bookingForm.scheduledTimeSlot}
-                  onChange={(e) => setBookingForm({ ...bookingForm, scheduledTimeSlot: e.target.value })}
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-hidden focus:border-emerald-600 bg-white"
-                >
-                  <option value="8:00 AM - 10:00 AM">8:00 AM - 10:00 AM</option>
-                  <option value="10:00 AM - 12:00 PM">10:00 AM - 12:00 PM</option>
-                  <option value="1:00 PM - 3:00 PM">1:00 PM - 3:00 PM</option>
-                  <option value="3:00 PM - 5:00 PM">3:00 PM - 5:00 PM</option>
-                  <option value="5:00 PM - 7:00 PM">5:00 PM - 7:00 PM</option>
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1">Problem Description</label>
-              <textarea
-                rows={2}
-                required
-                value={bookingForm.description}
-                onChange={(e) => setBookingForm({ ...bookingForm, description: e.target.value })}
-                className="w-full p-3 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-hidden focus:border-emerald-600"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-slate-700 block mb-1">Service Address</label>
-              <input
-                type="text"
-                required
-                value={bookingForm.address}
-                onChange={(e) => setBookingForm({ ...bookingForm, address: e.target.value })}
-                className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-hidden focus:border-emerald-600"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">City</label>
-                <input
-                  type="text"
-                  required
-                  value={bookingForm.city}
-                  onChange={(e) => setBookingForm({ ...bookingForm, city: e.target.value })}
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-hidden focus:border-emerald-600"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-bold text-slate-700 block mb-1">Area / Locality</label>
-                <input
-                  type="text"
-                  required
-                  value={bookingForm.area}
-                  onChange={(e) => setBookingForm({ ...bookingForm, area: e.target.value })}
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-hidden focus:border-emerald-600"
-                />
-              </div>
-            </div>
-
-            <DialogFooter className="pt-3">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setBookingProvider(null)}
-                className="h-9 rounded-xl border-slate-200 text-xs font-bold"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                disabled={isSubmittingBooking}
-                className="h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold gap-1.5 shadow-xs"
-              >
-                {isSubmittingBooking && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>Confirm Appointment Request</span>
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <CalendarBookingDialog
+        open={!!bookingProvider}
+        onOpenChange={(open) => !open && setBookingProvider(null)}
+        provider={bookingProvider}
+        defaultCity={selectedCity}
+        defaultArea={selectedLocation || bookingProvider?.area}
+        onBookingSuccess={() => {
+          setBookingProvider(null);
+        }}
+      />
 
       {/* ────────────────────────────────────────────────────────────────────────── */}
       {/* 3. PROVIDER DOSSIER & REVIEWS MODAL                                        */}

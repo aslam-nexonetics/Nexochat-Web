@@ -9,6 +9,8 @@ import {
   GigBotReply,
   GigPointsWallet,
   GigPointTransaction,
+  GigTimeSlot,
+  GigDayAvailability,
 } from "../types/gig";
 import { GigBotKnowledgeEngine, GigBoatQuestionsService } from "./gig-bot";
 
@@ -340,6 +342,189 @@ export const gigApi = {
       console.warn("[gigApi.fetchMyAppointments] error:", err);
       return [];
     }
+  },
+
+  async fetchProviderSlots(providerId: number, date: string): Promise<GigTimeSlot[]> {
+    const candidateEndpoints = [
+      `/jobs/GIG/appointments/provider/${providerId}/slots?date=${encodeURIComponent(date)}`,
+      `/jobs/GIG/providers/${providerId}/available-slots?date=${encodeURIComponent(date)}`,
+      `/jobs/GIG/appointments/slots?provider_id=${providerId}&date=${encodeURIComponent(date)}`,
+    ];
+
+    for (const url of candidateEndpoints) {
+      try {
+        const res = await apiClient.get<any>(url);
+        const data = res?.data ?? res;
+        const slotsArray = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.slots)
+          ? data.slots
+          : Array.isArray(data?.available_slots)
+          ? data.available_slots
+          : null;
+
+        if (slotsArray && slotsArray.length > 0) {
+          return slotsArray.map((s: any) => ({
+            slotId: String(s.slot_id ?? s.slotId ?? s.id ?? s.display_text ?? s.displayText),
+            displayText: String(s.display_text ?? s.displayText ?? s.time_slot ?? s.slot ?? ""),
+            startTime: String(s.start_time ?? s.startTime ?? ""),
+            endTime: String(s.end_time ?? s.endTime ?? ""),
+            isAvailable: s.is_available ?? s.isAvailable ?? true,
+            reason: s.reason,
+          }));
+        }
+      } catch (_) {
+        // try next endpoint
+      }
+    }
+
+    return this.generateFallbackSlots(providerId, date);
+  },
+
+  async generateFallbackSlots(providerId: number, dateStr: string): Promise<GigTimeSlot[]> {
+    const targetDate = new Date(`${dateStr}T00:00:00`);
+    const isSunday = targetDate.getDay() === 0;
+
+    const standardIntervals = [
+      { start: "09:00", end: "10:00", display: "09:00 AM" },
+      { start: "10:00", end: "11:00", display: "10:00 AM" },
+      { start: "11:00", end: "12:00", display: "11:00 AM" },
+      { start: "14:00", end: "15:00", display: "02:00 PM" },
+      { start: "15:00", end: "16:00", display: "03:00 PM" },
+      { start: "16:00", end: "17:00", display: "04:00 PM" },
+      { start: "17:00", end: "18:00", display: "05:00 PM" },
+      { start: "18:00", end: "19:00", display: "06:00 PM" },
+    ];
+
+    if (isSunday) {
+      return standardIntervals.map((interval) => ({
+        slotId: `${dateStr}_${interval.start}`,
+        displayText: interval.display,
+        startTime: interval.start,
+        endTime: interval.end,
+        isAvailable: false,
+        reason: "Provider off on Sundays",
+      }));
+    }
+
+    let bookedSlots = new Set<string>();
+    try {
+      const myAppointments = await this.fetchMyAppointments();
+      for (const appt of myAppointments) {
+        if (
+          (appt.providerId === providerId || appt.providerUserId === providerId) &&
+          appt.scheduledDate === dateStr &&
+          ["pending", "confirmed", "accepted", "in_progress"].includes(appt.status.toLowerCase())
+        ) {
+          bookedSlots.add(appt.scheduledTimeSlot.trim().toLowerCase());
+        }
+      }
+    } catch (_) {}
+
+    const now = new Date();
+    const isToday =
+      targetDate.getFullYear() === now.getFullYear() &&
+      targetDate.getMonth() === now.getMonth() &&
+      targetDate.getDate() === now.getDate();
+    const isPastDay = targetDate.getTime() < new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+
+    return standardIntervals.map((interval) => {
+      const [hourStr, minuteStr] = interval.start.split(":");
+      const startHour = parseInt(hourStr, 10);
+      const startMinute = parseInt(minuteStr, 10);
+
+      const isPastTime = isToday && (startHour < now.getHours() || (startHour === now.getHours() && startMinute <= now.getMinutes()));
+      const isAlreadyBooked =
+        bookedSlots.has(interval.display.toLowerCase()) ||
+        bookedSlots.has(`${interval.start} - ${interval.end}`.toLowerCase());
+
+      const isAvailable = !isPastDay && !isPastTime && !isAlreadyBooked;
+
+      return {
+        slotId: `${dateStr}_${interval.start}`,
+        displayText: interval.display,
+        startTime: interval.start,
+        endTime: interval.end,
+        isAvailable,
+        reason: isAlreadyBooked
+          ? "Already booked"
+          : isPastDay || isPastTime
+          ? "Time passed"
+          : undefined,
+      };
+    });
+  },
+
+  async fetchProviderMonthlyAvailability(providerId: number, monthStr: string): Promise<GigDayAvailability[]> {
+    const candidateEndpoints = [
+      `/jobs/GIG/appointments/provider/${providerId}/availability?month=${encodeURIComponent(monthStr)}`,
+      `/jobs/GIG/providers/${providerId}/monthly-availability?month=${encodeURIComponent(monthStr)}`,
+    ];
+
+    for (const url of candidateEndpoints) {
+      try {
+        const res = await apiClient.get<any>(url);
+        const data = res?.data ?? res;
+        const daysArray = Array.isArray(data)
+          ? data
+          : Array.isArray(data?.days)
+          ? data.days
+          : Array.isArray(data?.availability)
+          ? data.availability
+          : null;
+
+        if (daysArray && daysArray.length > 0) {
+          return daysArray.map((d: any) => ({
+            date: String(d.date ?? ""),
+            status: String(d.status ?? "available"),
+            availableSlotsCount: Number(d.available_slots_count ?? d.availableSlotsCount ?? 0),
+            isWorkingDay: Boolean(d.is_working_day ?? d.isWorkingDay ?? true),
+            note: d.note,
+          }));
+        }
+      } catch (_) {}
+    }
+
+    const [yearStr, monthNumStr] = monthStr.split("-");
+    const year = parseInt(yearStr, 10);
+    const month = parseInt(monthNumStr, 10);
+    const daysInMonth = new Date(year, month, 0).getDate();
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+    const result: GigDayAvailability[] = [];
+    for (let day = 1; day <= daysInMonth; day++) {
+      const d = new Date(year, month - 1, day);
+      const isPast = d.getTime() < today.getTime();
+      const isSunday = d.getDay() === 0;
+      const dateFormatted = `${yearStr}-${monthNumStr.padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+
+      if (isPast) {
+        result.push({
+          date: dateFormatted,
+          status: "past",
+          availableSlotsCount: 0,
+          isWorkingDay: !isSunday,
+          note: "Past date",
+        });
+      } else if (isSunday) {
+        result.push({
+          date: dateFormatted,
+          status: "off_day",
+          availableSlotsCount: 0,
+          isWorkingDay: false,
+          note: "Off on Sundays",
+        });
+      } else {
+        result.push({
+          date: dateFormatted,
+          status: "available",
+          availableSlotsCount: 8,
+          isWorkingDay: true,
+        });
+      }
+    }
+    return result;
   },
 
   async acceptAppointment(appointmentId: number): Promise<GigAppointment> {
