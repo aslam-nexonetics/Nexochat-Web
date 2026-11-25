@@ -346,9 +346,12 @@ export const gigApi = {
 
   async fetchProviderSlots(providerId: number, date: string): Promise<GigTimeSlot[]> {
     const candidateEndpoints = [
+      `/jobs/GIG/providers/${providerId}/slots?date=${encodeURIComponent(date)}`,
+      `/jobs/GIG/appointments/slots?provider_id=${providerId}&date=${encodeURIComponent(date)}`,
       `/jobs/GIG/appointments/provider/${providerId}/slots?date=${encodeURIComponent(date)}`,
       `/jobs/GIG/providers/${providerId}/available-slots?date=${encodeURIComponent(date)}`,
-      `/jobs/GIG/appointments/slots?provider_id=${providerId}&date=${encodeURIComponent(date)}`,
+      `/jobs/GIG/providers/${providerId}/availability/slots?date=${encodeURIComponent(date)}`,
+      `/jobs/GIG/availability/slots?provider_id=${providerId}&date=${encodeURIComponent(date)}`,
     ];
 
     for (const url of candidateEndpoints) {
@@ -457,8 +460,11 @@ export const gigApi = {
 
   async fetchProviderMonthlyAvailability(providerId: number, monthStr: string): Promise<GigDayAvailability[]> {
     const candidateEndpoints = [
-      `/jobs/GIG/appointments/provider/${providerId}/availability?month=${encodeURIComponent(monthStr)}`,
       `/jobs/GIG/providers/${providerId}/monthly-availability?month=${encodeURIComponent(monthStr)}`,
+      `/jobs/GIG/appointments/provider/${providerId}/availability?month=${encodeURIComponent(monthStr)}`,
+      `/jobs/GIG/appointments/monthly-availability?provider_id=${providerId}&month=${encodeURIComponent(monthStr)}`,
+      `/jobs/GIG/providers/${providerId}/availability/calendar?month=${encodeURIComponent(monthStr)}`,
+      `/jobs/GIG/availability/calendar?provider_id=${providerId}&month=${encodeURIComponent(monthStr)}`,
     ];
 
     for (const url of candidateEndpoints) {
