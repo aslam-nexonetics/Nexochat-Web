@@ -26,6 +26,7 @@ import {
   ChevronLeft,
   Calendar as CalendarIcon,
   Home,
+  MapPin,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -1743,6 +1744,10 @@ function WorkspaceChatContent() {
                           const hasBooking =
                             !isUser &&
                             (msg.action === "book_appointment" ||
+                              msg.action === "open_calendar_booking" ||
+                              (typeof msg.action === "object" &&
+                                ((msg.action as any)?.type === "open_calendar_booking" ||
+                                  (msg.action as any)?.type === "book_appointment")) ||
                               msg.text.toLowerCase().includes("find the best date and time") ||
                               msg.text.toLowerCase().includes("book an appointment") ||
                               msg.text.toLowerCase().includes("book appointment"));
@@ -1917,16 +1922,101 @@ function WorkspaceChatContent() {
                                         <span>{formatMessageTime(msg.createdAt)}</span>
                                       </div>
 
-                                      <div
-                                        className={`p-3.5 rounded-2xl text-xs leading-relaxed shadow-2xs ${
-                                          isMe
-                                            ? "bg-slate-900 text-white rounded-tr-xs"
-                                            : "bg-white border border-slate-200 text-slate-900 rounded-tl-xs"
-                                        }`}
-                                      >
-                                        {msg.messageText}
-                                      </div>
-                                      {!isMe && isGigCollection && (msg.messageText.toLowerCase().includes("find the best date and time") || msg.messageText.toLowerCase().includes("book an appointment") || msg.messageText.toLowerCase().includes("book appointment")) && (
+                                      {(() => {
+                                        const isAppointment =
+                                          msg.messageType === "appointment" ||
+                                          Boolean(msg.metadata?.appointment) ||
+                                          msg.metadata?.message_type === "appointment";
+                                        const appt = (msg.metadata?.appointment || {}) as Record<string, any>;
+
+                                        if (isAppointment) {
+                                          const apptStatus = String(appt.status || "CONFIRMED").toUpperCase();
+                                          const apptTitle = appt.service_title || appt.title || msg.messageText || "Service Appointment";
+                                          const apptDate = appt.scheduled_date || appt.date || "";
+                                          const apptSlot = appt.slot_id || (appt.slot_start_time && appt.slot_end_time ? `${appt.slot_start_time} - ${appt.slot_end_time}` : appt.time_slot || "");
+                                          const apptProvider = appt.provider_name || "";
+                                          const apptPrice = appt.price != null ? `₹${appt.price}` : null;
+                                          const apptAddress = appt.address || "";
+
+                                          return (
+                                            <div
+                                              className={cn(
+                                                "p-4 rounded-2xl text-xs space-y-2.5 shadow-sm border max-w-sm",
+                                                isMe
+                                                  ? "bg-slate-800 border-slate-700 text-white rounded-tr-xs"
+                                                  : "bg-white border-slate-200 text-slate-900 rounded-tl-xs"
+                                              )}
+                                            >
+                                              <div className="flex items-center justify-between gap-2 border-b border-slate-200/60 pb-2">
+                                                <div className="flex items-center gap-1.5 font-bold text-xs text-blue-600">
+                                                  <CalendarIcon className="w-4 h-4" />
+                                                  <span>Appointment Booked</span>
+                                                </div>
+                                                <Badge
+                                                  variant="outline"
+                                                  className={cn(
+                                                    "text-[10px] font-bold uppercase",
+                                                    apptStatus === "CONFIRMED" || apptStatus === "BOOKED"
+                                                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                                      : apptStatus === "PENDING"
+                                                      ? "bg-amber-50 text-amber-700 border-amber-200"
+                                                      : "bg-red-50 text-red-700 border-red-200"
+                                                  )}
+                                                >
+                                                  {apptStatus}
+                                                </Badge>
+                                              </div>
+                                              <div className="font-bold text-sm text-slate-900">
+                                                {apptTitle}
+                                              </div>
+                                              {(apptDate || apptSlot) && (
+                                                <div className="flex items-center gap-2 text-slate-600 text-xs">
+                                                  <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                                  <span>{[apptDate, apptSlot].filter(Boolean).join(" • ")}</span>
+                                                </div>
+                                              )}
+                                              {apptProvider && (
+                                                <div className="text-slate-500 text-[11px]">
+                                                  Provider: <span className="font-semibold text-slate-700">{apptProvider}</span>
+                                                </div>
+                                              )}
+                                              {apptPrice && (
+                                                <div className="font-bold text-slate-900 text-xs">
+                                                  {apptPrice}
+                                                </div>
+                                              )}
+                                              {apptAddress && (
+                                                <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                                                  <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                                  <span className="truncate">{apptAddress}</span>
+                                                </div>
+                                              )}
+                                            </div>
+                                          );
+                                        }
+
+                                        return (
+                                          <div
+                                            className={`p-3.5 rounded-2xl text-xs leading-relaxed shadow-2xs ${
+                                              isMe
+                                                ? "bg-slate-900 text-white rounded-tr-xs"
+                                                : "bg-white border border-slate-200 text-slate-900 rounded-tl-xs"
+                                            }`}
+                                          >
+                                            {msg.messageText}
+                                          </div>
+                                        );
+                                      })()}
+                                      {!isMe && isGigCollection && (
+                                        msg.metadata?.action === "open_calendar_booking" ||
+                                        msg.metadata?.action === "book_appointment" ||
+                                        (typeof msg.metadata?.action === "object" &&
+                                          ((msg.metadata?.action as any)?.type === "open_calendar_booking" ||
+                                            (msg.metadata?.action as any)?.type === "book_appointment")) ||
+                                        msg.messageText.toLowerCase().includes("find the best date and time") ||
+                                        msg.messageText.toLowerCase().includes("book an appointment") ||
+                                        msg.messageText.toLowerCase().includes("book appointment")
+                                      ) && (
                                         <div className="pt-1.5">
                                           <Button
                                             type="button"
@@ -1990,6 +2080,9 @@ function WorkspaceChatContent() {
                     open={isBookingOpen}
                     onOpenChange={setIsBookingOpen}
                     provider={resolvedProvider}
+                    chatRoomId={activeRoom?.id}
+                    botId={resolvedProvider?.id || 7}
+                    bookingSource="ai_bot"
                     initialServiceTitle={
                       activeRole?.toLowerCase().includes("clean")
                         ? "Deep Cleaning Services"

@@ -164,6 +164,14 @@ export interface GigAppointment {
   cancellationReason?: string | null;
   declineReason?: string | null;
   chatRoomId?: string | null;
+  slotId?: string | null;
+  slotStartTime?: string | null;
+  slotEndTime?: string | null;
+  durationMinutes?: number | null;
+  clientTimezone?: string | null;
+  bookingSource?: string | null;
+  botId?: number | null;
+  botSessionId?: string | null;
   createdAt?: string | null;
   updatedAt?: string | null;
   startedAt?: string | null;
@@ -230,7 +238,7 @@ export interface GigTimeSlot {
 
 export interface GigDayAvailability {
   date: string;
-  status: "available" | "fully_booked" | "off_day" | "past" | string;
+  status: "available" | "fully_booked" | "day_off" | "off_day" | "past" | string;
   availableSlotsCount: number;
   isWorkingDay: boolean;
   note?: string | null;

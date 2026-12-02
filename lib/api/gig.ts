@@ -14,6 +14,20 @@ import {
 } from "../types/gig";
 import { GigBotKnowledgeEngine, GigBoatQuestionsService } from "./gig-bot";
 
+export class GigBookingError extends Error {
+  errorCode?: string;
+  suggestedSlots?: string[];
+  status?: number;
+
+  constructor(message: string, errorCode?: string, suggestedSlots?: string[], status?: number) {
+    super(message);
+    this.name = "GigBookingError";
+    this.errorCode = errorCode;
+    this.suggestedSlots = suggestedSlots;
+    this.status = status;
+  }
+}
+
 export const gigApi = {
   // ── 1. Provider Directory & Profile ──────────────────────────────────────────
 
@@ -286,6 +300,12 @@ export const gigApi = {
     area: string;
     scheduledDate: string;
     scheduledTimeSlot: string;
+    slotId?: string;
+    clientTimezone?: string;
+    chatRoomId?: number | string;
+    botId?: number;
+    botSessionId?: string;
+    bookingSource?: string;
     timingMode?: string;
     estimatedBudget?: number;
     clientName?: string;
@@ -295,29 +315,47 @@ export const gigApi = {
     providerAvatarUrl?: string;
     providerUserId?: number;
   }): Promise<GigAppointment> {
-    const res = await apiClient.post<{ success: boolean; data: any }>(
-      "/jobs/GIG/appointments/book",
-      {
-        provider_id: data.providerId,
-        service_title: data.serviceTitle,
-        category: data.category,
-        description: data.description,
-        address: data.address,
-        city: data.city,
-        area: data.area,
-        scheduled_date: data.scheduledDate,
-        scheduled_time_slot: data.scheduledTimeSlot,
-        timing_mode: data.timingMode || "client_proposed",
-        estimated_budget: data.estimatedBudget,
-        client_name: data.clientName,
-        client_phone: data.clientPhone,
-        provider_name: data.providerName,
-        provider_specialization: data.providerSpecialization,
-        provider_avatar_url: data.providerAvatarUrl,
-        provider_user_id: data.providerUserId,
-      }
-    );
-    return mapRawAppointment(res.data);
+    const tz = data.clientTimezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
+    const slotId = data.slotId || (data.scheduledTimeSlot ? data.scheduledTimeSlot.replace(/\s+/g, "") : "09:00-10:00");
+    const chatRoomIdStr = data.chatRoomId != null ? String(data.chatRoomId) : undefined;
+
+    try {
+      const res = await apiClient.post<{ success: boolean; data: any }>(
+        "/jobs/GIG/appointments/book",
+        {
+          provider_id: data.providerId,
+          service_title: data.serviceTitle,
+          category: data.category,
+          description: data.description,
+          address: data.address,
+          city: data.city,
+          area: data.area,
+          scheduled_date: data.scheduledDate,
+          scheduled_time_slot: data.scheduledTimeSlot,
+          slot_id: slotId,
+          client_timezone: tz,
+          chat_room_id: chatRoomIdStr,
+          bot_id: data.botId,
+          bot_session_id: data.botSessionId != null ? String(data.botSessionId) : undefined,
+          booking_source: data.bookingSource || (chatRoomIdStr ? "ai_bot" : "provider_profile"),
+          timing_mode: data.timingMode || "client_proposed",
+          estimated_budget: data.estimatedBudget,
+          client_name: data.clientName,
+          client_phone: data.clientPhone,
+          provider_name: data.providerName,
+          provider_specialization: data.providerSpecialization,
+          provider_avatar_url: data.providerAvatarUrl,
+          provider_user_id: data.providerUserId,
+        }
+      );
+      return mapRawAppointment(res.data);
+    } catch (err: any) {
+      const errData = err.response?.data || err.data;
+      const errorCode = errData?.error_code;
+      const message = errData?.message || err.message || "Failed to book appointment";
+      const suggestedSlots = errData?.suggested_slots;
+      throw new GigBookingError(message, errorCode, suggestedSlots, err.response?.status);
+    }
   },
 
   async fetchMyAppointments(role?: "client" | "provider", status?: string): Promise<GigAppointment[]> {
@@ -344,41 +382,33 @@ export const gigApi = {
     }
   },
 
-  async fetchProviderSlots(providerId: number, date: string): Promise<GigTimeSlot[]> {
-    const candidateEndpoints = [
-      `/jobs/GIG/providers/${providerId}/slots?date=${encodeURIComponent(date)}`,
-      `/jobs/GIG/appointments/slots?provider_id=${providerId}&date=${encodeURIComponent(date)}`,
-      `/jobs/GIG/appointments/provider/${providerId}/slots?date=${encodeURIComponent(date)}`,
-      `/jobs/GIG/providers/${providerId}/available-slots?date=${encodeURIComponent(date)}`,
-      `/jobs/GIG/providers/${providerId}/availability/slots?date=${encodeURIComponent(date)}`,
-      `/jobs/GIG/availability/slots?provider_id=${providerId}&date=${encodeURIComponent(date)}`,
-    ];
+  async fetchProviderSlots(providerId: number, date: string, timezone?: string): Promise<GigTimeSlot[]> {
+    const tz = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata";
+    try {
+      const res = await apiClient.get<any>(
+        `/jobs/GIG/providers/${providerId}/availability/slots?date=${encodeURIComponent(date)}&timezone=${encodeURIComponent(tz)}`
+      );
+      const data = res?.data ?? res;
+      const slotsArray = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.slots)
+        ? data.slots
+        : Array.isArray(data?.available_slots)
+        ? data.available_slots
+        : null;
 
-    for (const url of candidateEndpoints) {
-      try {
-        const res = await apiClient.get<any>(url);
-        const data = res?.data ?? res;
-        const slotsArray = Array.isArray(data)
-          ? data
-          : Array.isArray(data?.slots)
-          ? data.slots
-          : Array.isArray(data?.available_slots)
-          ? data.available_slots
-          : null;
-
-        if (slotsArray && slotsArray.length > 0) {
-          return slotsArray.map((s: any) => ({
-            slotId: String(s.slot_id ?? s.slotId ?? s.id ?? s.display_text ?? s.displayText),
-            displayText: String(s.display_text ?? s.displayText ?? s.time_slot ?? s.slot ?? ""),
-            startTime: String(s.start_time ?? s.startTime ?? ""),
-            endTime: String(s.end_time ?? s.endTime ?? ""),
-            isAvailable: s.is_available ?? s.isAvailable ?? true,
-            reason: s.reason,
-          }));
-        }
-      } catch (_) {
-        // try next endpoint
+      if (slotsArray && slotsArray.length > 0) {
+        return slotsArray.map((s: any) => ({
+          slotId: String(s.slot_id ?? s.slotId ?? (s.start_time && s.end_time ? `${s.start_time}-${s.end_time}` : s.display_text ?? s.displayText ?? s.id)),
+          displayText: String(s.display_text ?? s.displayText ?? s.time_slot ?? s.slot ?? (s.start_time && s.end_time ? `${s.start_time} - ${s.end_time}` : "")),
+          startTime: String(s.start_time ?? s.startTime ?? ""),
+          endTime: String(s.end_time ?? s.endTime ?? ""),
+          isAvailable: s.is_available ?? s.isAvailable ?? true,
+          reason: s.reason,
+        }));
       }
+    } catch (err) {
+      console.warn("[gigApi.fetchProviderSlots] server error, falling back to local schedule:", err);
     }
 
     return this.generateFallbackSlots(providerId, date);
@@ -389,19 +419,19 @@ export const gigApi = {
     const isSunday = targetDate.getDay() === 0;
 
     const standardIntervals = [
-      { start: "09:00", end: "10:00", display: "09:00 AM" },
-      { start: "10:00", end: "11:00", display: "10:00 AM" },
-      { start: "11:00", end: "12:00", display: "11:00 AM" },
-      { start: "14:00", end: "15:00", display: "02:00 PM" },
-      { start: "15:00", end: "16:00", display: "03:00 PM" },
-      { start: "16:00", end: "17:00", display: "04:00 PM" },
-      { start: "17:00", end: "18:00", display: "05:00 PM" },
-      { start: "18:00", end: "19:00", display: "06:00 PM" },
+      { start: "09:00", end: "10:00", display: "09:00 AM - 10:00 AM" },
+      { start: "10:00", end: "11:00", display: "10:00 AM - 11:00 AM" },
+      { start: "11:00", end: "12:00", display: "11:00 AM - 12:00 PM" },
+      { start: "14:00", end: "15:00", display: "02:00 PM - 03:00 PM" },
+      { start: "15:00", end: "16:00", display: "03:00 PM - 04:00 PM" },
+      { start: "16:00", end: "17:00", display: "04:00 PM - 05:00 PM" },
+      { start: "17:00", end: "18:00", display: "05:00 PM - 06:00 PM" },
+      { start: "18:00", end: "19:00", display: "06:00 PM - 07:00 PM" },
     ];
 
     if (isSunday) {
       return standardIntervals.map((interval) => ({
-        slotId: `${dateStr}_${interval.start}`,
+        slotId: `${interval.start}-${interval.end}`,
         displayText: interval.display,
         startTime: interval.start,
         endTime: interval.end,
@@ -420,6 +450,7 @@ export const gigApi = {
           ["pending", "confirmed", "accepted", "in_progress"].includes(appt.status.toLowerCase())
         ) {
           bookedSlots.add(appt.scheduledTimeSlot.trim().toLowerCase());
+          if (appt.slotId) bookedSlots.add(appt.slotId.trim().toLowerCase());
         }
       }
     } catch (_) {}
@@ -439,12 +470,13 @@ export const gigApi = {
       const isPastTime = isToday && (startHour < now.getHours() || (startHour === now.getHours() && startMinute <= now.getMinutes()));
       const isAlreadyBooked =
         bookedSlots.has(interval.display.toLowerCase()) ||
+        bookedSlots.has(`${interval.start}-${interval.end}`.toLowerCase()) ||
         bookedSlots.has(`${interval.start} - ${interval.end}`.toLowerCase());
 
       const isAvailable = !isPastDay && !isPastTime && !isAlreadyBooked;
 
       return {
-        slotId: `${dateStr}_${interval.start}`,
+        slotId: `${interval.start}-${interval.end}`,
         displayText: interval.display,
         startTime: interval.start,
         endTime: interval.end,
@@ -459,36 +491,30 @@ export const gigApi = {
   },
 
   async fetchProviderMonthlyAvailability(providerId: number, monthStr: string): Promise<GigDayAvailability[]> {
-    const candidateEndpoints = [
-      `/jobs/GIG/providers/${providerId}/monthly-availability?month=${encodeURIComponent(monthStr)}`,
-      `/jobs/GIG/appointments/provider/${providerId}/availability?month=${encodeURIComponent(monthStr)}`,
-      `/jobs/GIG/appointments/monthly-availability?provider_id=${providerId}&month=${encodeURIComponent(monthStr)}`,
-      `/jobs/GIG/providers/${providerId}/availability/calendar?month=${encodeURIComponent(monthStr)}`,
-      `/jobs/GIG/availability/calendar?provider_id=${providerId}&month=${encodeURIComponent(monthStr)}`,
-    ];
+    try {
+      const res = await apiClient.get<any>(
+        `/jobs/GIG/providers/${providerId}/availability/calendar?month=${encodeURIComponent(monthStr)}`
+      );
+      const data = res?.data ?? res;
+      const daysArray = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.days)
+        ? data.days
+        : Array.isArray(data?.availability)
+        ? data.availability
+        : null;
 
-    for (const url of candidateEndpoints) {
-      try {
-        const res = await apiClient.get<any>(url);
-        const data = res?.data ?? res;
-        const daysArray = Array.isArray(data)
-          ? data
-          : Array.isArray(data?.days)
-          ? data.days
-          : Array.isArray(data?.availability)
-          ? data.availability
-          : null;
-
-        if (daysArray && daysArray.length > 0) {
-          return daysArray.map((d: any) => ({
-            date: String(d.date ?? ""),
-            status: String(d.status ?? "available"),
-            availableSlotsCount: Number(d.available_slots_count ?? d.availableSlotsCount ?? 0),
-            isWorkingDay: Boolean(d.is_working_day ?? d.isWorkingDay ?? true),
-            note: d.note,
-          }));
-        }
-      } catch (_) {}
+      if (daysArray && daysArray.length > 0) {
+        return daysArray.map((d: any) => ({
+          date: String(d.date ?? ""),
+          status: String(d.status ?? (d.is_working_day === false ? "day_off" : "available")),
+          availableSlotsCount: Number(d.available_slots_count ?? d.availableSlotsCount ?? 0),
+          isWorkingDay: Boolean(d.is_working_day ?? d.isWorkingDay ?? true),
+          note: d.note,
+        }));
+      }
+    } catch (err) {
+      console.warn("[gigApi.fetchProviderMonthlyAvailability] server error, falling back to local calendar:", err);
     }
 
     const [yearStr, monthNumStr] = monthStr.split("-");
@@ -516,7 +542,7 @@ export const gigApi = {
       } else if (isSunday) {
         result.push({
           date: dateFormatted,
-          status: "off_day",
+          status: "day_off",
           availableSlotsCount: 0,
           isWorkingDay: false,
           note: "Off on Sundays",
@@ -1259,6 +1285,14 @@ function mapRawAppointment(raw: any): GigAppointment {
     cancellationReason: raw.cancellation_reason ?? raw.cancellationReason ?? null,
     declineReason: raw.decline_reason ?? raw.declineReason ?? null,
     chatRoomId: raw.chat_room_id || raw.chatRoomId || null,
+    slotId: raw.slot_id || raw.slotId || null,
+    slotStartTime: raw.slot_start_time || raw.slotStartTime || null,
+    slotEndTime: raw.slot_end_time || raw.slotEndTime || null,
+    durationMinutes: raw.duration_minutes ?? raw.durationMinutes ?? null,
+    clientTimezone: raw.client_timezone || raw.clientTimezone || null,
+    bookingSource: raw.booking_source || raw.bookingSource || null,
+    botId: raw.bot_id ?? raw.botId ?? null,
+    botSessionId: raw.bot_session_id || raw.botSessionId || null,
     createdAt: raw.created_at || raw.createdAt || new Date().toISOString(),
     updatedAt: raw.updated_at || raw.updatedAt || null,
   };

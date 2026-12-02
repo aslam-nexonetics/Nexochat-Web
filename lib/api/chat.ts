@@ -38,7 +38,7 @@ export interface ChatMessage {
   senderName: string;
   senderAvatar?: string | null;
   messageText: string;
-  messageType: "text" | "image" | "file" | "meeting";
+  messageType: "text" | "image" | "file" | "meeting" | "appointment" | string;
   createdAt: string;
   isMe?: boolean;
   status?: "sent" | "delivered" | "read";

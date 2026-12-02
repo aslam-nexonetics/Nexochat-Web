@@ -25,8 +25,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { gigApi } from "@/lib/api/gig";
-import { GigProvider, GigTimeSlot } from "@/lib/types/gig";
+import { gigApi, GigBookingError } from "@/lib/api/gig";
+import { GigProvider, GigTimeSlot, GigDayAvailability } from "@/lib/types/gig";
 import { useAuthStore } from "@/lib/store/auth-store";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -38,6 +38,13 @@ export interface CalendarBookingDialogProps {
   defaultCity?: string;
   defaultArea?: string;
   initialServiceTitle?: string;
+  chatRoomId?: number | string;
+  botId?: number;
+  botSessionId?: string;
+  bookingSource?: string;
+  earliestAvailableDate?: string;
+  earliestAvailableSlotId?: string;
+  prefilledPrice?: number;
   onBookingSuccess?: () => void;
   onViewAppointments?: () => void;
 }
@@ -51,6 +58,13 @@ export function CalendarBookingDialog({
   defaultCity,
   defaultArea,
   initialServiceTitle,
+  chatRoomId,
+  botId,
+  botSessionId,
+  bookingSource,
+  earliestAvailableDate,
+  earliestAvailableSlotId,
+  prefilledPrice,
   onBookingSuccess,
   onViewAppointments,
 }: CalendarBookingDialogProps) {
@@ -61,11 +75,19 @@ export function CalendarBookingDialog({
 
   const [step, setStep] = React.useState<"select" | "confirmed">("select");
   const [displayedMonth, setDisplayedMonth] = React.useState<Date>(() => {
+    if (earliestAvailableDate) {
+      const d = new Date(earliestAvailableDate);
+      if (!isNaN(d.getTime())) return new Date(d.getFullYear(), d.getMonth(), 1);
+    }
     const d = new Date();
     return new Date(d.getFullYear(), d.getMonth(), 1);
   });
 
   const [selectedDate, setSelectedDate] = React.useState<Date>(() => {
+    if (earliestAvailableDate) {
+      const d = new Date(earliestAvailableDate);
+      if (!isNaN(d.getTime())) return d;
+    }
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     if (now.getHours() < 17) {
@@ -81,9 +103,13 @@ export function CalendarBookingDialog({
 
   const [slots, setSlots] = React.useState<GigTimeSlot[]>([]);
   const [selectedSlot, setSelectedSlot] = React.useState<string | null>(null);
+  const [monthAvailability, setMonthAvailability] = React.useState<GigDayAvailability[]>([]);
+  const [isLoadingMonth, setIsLoadingMonth] = React.useState(false);
   const [isLoadingSlots, setIsLoadingSlots] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+  const [conflictMessage, setConflictMessage] = React.useState<string | null>(null);
+  const [suggestedSlots, setSuggestedSlots] = React.useState<string[]>([]);
 
   const [serviceTitle, setServiceTitle] = React.useState(
     initialServiceTitle || (provider ? `${provider.specialization} Service` : "Deep Cleaning")
@@ -97,6 +123,8 @@ export function CalendarBookingDialog({
     if (open) {
       setStep("select");
       setErrorMsg(null);
+      setConflictMessage(null);
+      setSuggestedSlots([]);
       if (initialServiceTitle) {
         setServiceTitle(initialServiceTitle);
       } else if (provider) {
@@ -105,6 +133,31 @@ export function CalendarBookingDialog({
       setAddress([defaultArea || provider?.area, defaultCity || provider?.city].filter(Boolean).join(", "));
     }
   }, [open, provider, initialServiceTitle, defaultArea, defaultCity]);
+
+  // Load monthly calendar availability
+  const loadMonthAvailability = React.useCallback(
+    async (m: Date) => {
+      if (!provider) return;
+      setIsLoadingMonth(true);
+      const year = m.getFullYear();
+      const month = String(m.getMonth() + 1).padStart(2, "0");
+      try {
+        const days = await gigApi.fetchProviderMonthlyAvailability(provider.id, `${year}-${month}`);
+        setMonthAvailability(days);
+      } catch (e) {
+        console.warn("Failed to load month availability:", e);
+      } finally {
+        setIsLoadingMonth(false);
+      }
+    },
+    [provider]
+  );
+
+  React.useEffect(() => {
+    if (open && provider) {
+      loadMonthAvailability(displayedMonth);
+    }
+  }, [open, provider, displayedMonth, loadMonthAvailability]);
 
   // Load available time slots when date changes or dialog opens
   const formatDateForApi = (d: Date) => {
@@ -124,7 +177,11 @@ export function CalendarBookingDialog({
       try {
         const fetchedSlots = await gigApi.fetchProviderSlots(provider.id, dateStr);
         setSlots(fetchedSlots);
-        const firstAvail = fetchedSlots.find((s) => s.isAvailable);
+        const matchEarliest = earliestAvailableSlotId
+          ? fetchedSlots.find((s) => s.slotId === earliestAvailableSlotId || s.displayText.includes(earliestAvailableSlotId))
+          : null;
+        const firstAvail = matchEarliest && matchEarliest.isAvailable ? matchEarliest : fetchedSlots.find((s) => s.isAvailable);
+
         if (firstAvail && (!selectedSlot || !fetchedSlots.some((s) => s.displayText === selectedSlot && s.isAvailable))) {
           setSelectedSlot(firstAvail.displayText);
         } else if (!firstAvail) {
@@ -136,7 +193,7 @@ export function CalendarBookingDialog({
         setIsLoadingSlots(false);
       }
     },
-    [provider, selectedSlot]
+    [provider, selectedSlot, earliestAvailableSlotId]
   );
 
   React.useEffect(() => {
@@ -173,7 +230,11 @@ export function CalendarBookingDialog({
 
     setIsSubmitting(true);
     setErrorMsg(null);
+    setConflictMessage(null);
+    setSuggestedSlots([]);
     const dateStr = formatDateForApi(selectedDate);
+    const slotObj = slots.find((s) => s.displayText === selectedSlot || s.slotId === selectedSlot);
+    const slotId = slotObj?.slotId || selectedSlot.replace(/\s+/g, "");
 
     try {
       const booked = await gigApi.bookAppointment({
@@ -186,7 +247,14 @@ export function CalendarBookingDialog({
         area: defaultArea || provider.area,
         scheduledDate: dateStr,
         scheduledTimeSlot: selectedSlot,
+        slotId: slotId,
+        clientTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Kolkata",
+        chatRoomId: chatRoomId,
+        botId: botId,
+        botSessionId: botSessionId,
+        bookingSource: bookingSource || (chatRoomId ? "ai_bot" : "provider_profile"),
         timingMode: "client_proposed",
+        estimatedBudget: prefilledPrice,
         clientName: user?.fullName || user?.username || "Client",
         clientPhone: user?.phone || "+91 99999 99999",
         providerName: provider.fullName || `${provider.firstName} ${provider.lastName}`,
@@ -201,7 +269,15 @@ export function CalendarBookingDialog({
         setStep("confirmed");
       }
     } catch (err: any) {
-      setErrorMsg(err.message || "Failed to confirm appointment. Please try again.");
+      if (err instanceof GigBookingError || err.errorCode === "SLOT_ALREADY_BOOKED" || err.suggestedSlots) {
+        setConflictMessage(err.message || "That slot was just booked! Here are suggested alternatives:");
+        if (err.suggestedSlots && err.suggestedSlots.length > 0) {
+          setSuggestedSlots(err.suggestedSlots);
+        }
+        loadSlots(selectedDate);
+      } else {
+        setErrorMsg(err.message || "Failed to confirm appointment. Please try again.");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -319,9 +395,14 @@ export function CalendarBookingDialog({
                   >
                     <ChevronLeft className="w-5 h-5" />
                   </button>
-                  <span className="font-bold text-slate-900 text-sm sm:text-base">
-                    {monthYearLabel}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-slate-900 text-sm sm:text-base">
+                      {monthYearLabel}
+                    </span>
+                    {isLoadingMonth && (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-600" />
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={nextMonth}
@@ -356,8 +437,17 @@ export function CalendarBookingDialog({
                       displayedMonth.getMonth(),
                       dayNum
                     );
+                    const cellDateStr = formatDateForApi(cellDate);
                     const isPast = cellDate.getTime() < today.getTime();
                     const isSunday = cellDate.getDay() === 0;
+
+                    const dayAvail = monthAvailability.find((d) => d.date === cellDateStr);
+                    const isDayOff = dayAvail
+                      ? (dayAvail.status === "day_off" || dayAvail.status === "off_day" || !dayAvail.isWorkingDay)
+                      : isSunday;
+                    const isFullyBooked = dayAvail?.status === "fully_booked" || (dayAvail && dayAvail.availableSlotsCount === 0 && dayAvail.isWorkingDay);
+                    const isDisabled = isPast || isDayOff || isFullyBooked;
+
                     const isSelected =
                       cellDate.getFullYear() === selectedDate.getFullYear() &&
                       cellDate.getMonth() === selectedDate.getMonth() &&
@@ -367,20 +457,26 @@ export function CalendarBookingDialog({
                       <button
                         key={`day-${dayNum}`}
                         type="button"
-                        disabled={isPast}
+                        disabled={isDisabled}
                         onClick={() => selectDay(cellDate)}
+                        title={isFullyBooked ? "Fully booked" : isDayOff ? "Day off" : isPast ? "Past date" : undefined}
                         className={cn(
-                          "h-9 w-9 mx-auto rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer",
+                          "h-9 w-9 mx-auto rounded-full text-xs font-semibold flex items-center justify-center transition-all cursor-pointer relative",
                           isSelected
                             ? "bg-blue-600 text-white font-bold shadow-md scale-105"
                             : isPast
                             ? "text-slate-300 cursor-not-allowed"
-                            : isSunday
-                            ? "text-slate-400 hover:bg-slate-100"
+                            : isFullyBooked
+                            ? "text-amber-700 bg-amber-50/60 line-through cursor-not-allowed"
+                            : isDayOff
+                            ? "text-slate-300 bg-slate-50 cursor-not-allowed"
                             : "text-slate-800 hover:bg-blue-50 hover:text-blue-600"
                         )}
                       >
                         {dayNum}
+                        {isFullyBooked && (
+                          <span className="absolute bottom-1 w-1 h-1 rounded-full bg-amber-500" />
+                        )}
                       </button>
                     );
                   })}
@@ -432,6 +528,32 @@ export function CalendarBookingDialog({
                         </button>
                       );
                     })}
+                  </div>
+                )}
+
+                {conflictMessage && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 space-y-2">
+                    <div className="flex items-center gap-1.5 font-semibold text-amber-900">
+                      <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>{conflictMessage}</span>
+                    </div>
+                    {suggestedSlots.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {suggestedSlots.map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            onClick={() => {
+                              setSelectedSlot(s);
+                              setConflictMessage(null);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-bold text-slate-800 hover:bg-amber-100 transition-colors shadow-2xs"
+                          >
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
